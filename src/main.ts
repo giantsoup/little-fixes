@@ -79,7 +79,6 @@ let saved = "Saved locally",
   offline = "Checking offline files…",
   busy = false,
   ready = false,
-  modal = "",
   prior: State | undefined;
 let audio: AudioContext | undefined,
   store: ReturnType<typeof createStore> | undefined,
@@ -794,17 +793,16 @@ function draw() {
   }
   $("leads").innerHTML = svg;
 }
-function modalShow(title: string, content: string, mode = "") {
-  modal = mode;
-  dialog.innerHTML =
-    '<div class="topline"><h2>' +
-    title +
-    "</h2>" +
-    ib("close", "Close", "X") +
-    "</div>" +
-    content;
+function showDialog(markup: string, isSettings = false) {
+  dialog.classList.toggle("settings", isSettings);
+  dialog.innerHTML = markup;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+}
+function modalShow(title: string, content: string) {
+  showDialog(
+    `<div class="topline"><h2>${title}</h2>${ib("close", "Close", "X")}</div>${content}`,
+  );
 }
 
 let detailed = false,
@@ -829,7 +827,7 @@ function graphicsStatus() {
     : artError ||
       (detailed ? "Rain on the Glass" : "Simple graphics") +
         (packBytes
-          ? " · Detailed download " + Math.ceil(packBytes / 1000) + " KB"
+          ? " · Detailed download " + (packBytes / 1000000).toFixed(1) + " MB"
           : "");
   for (const el of document.querySelectorAll("[data-graphics-status]"))
     el.textContent = status;
@@ -848,8 +846,8 @@ function graphicsStatus() {
     (packReady
       ? "Detailed graphics ready offline."
       : ready
-        ? "Save the artwork too if you want Detailed offline."
-        : "Save the game first to add Detailed artwork offline.");
+        ? "Save the artwork to use Detailed offline."
+        : "Download the game first to save the artwork.");
   for (const el of dialog.querySelectorAll<HTMLButtonElement>(
     '[data-act="saveArt"],[data-act="removeArt"]',
   )) {
@@ -986,23 +984,80 @@ function onUpdate(message: string, target?: string) {
   }
   offlineStatus();
 }
+function settingsSwitches() {
+  for (const button of dialog.querySelectorAll<HTMLButtonElement>(
+    '[role="switch"]',
+  )) {
+    const on = button.dataset.act === "sound" ? !s.mute : s.reduced;
+    button.setAttribute("aria-checked", String(on));
+    button.querySelector("span")!.textContent = on ? "On" : "Off";
+  }
+}
 function settings() {
-  modalShow(
-    "Workshop settings",
-    `<p class="small">${saved}${previewBuild ? " · Separate playtest save" : ""}</p>
- <div class="row"><span class="small" id="release" role="status"></span>${btn("updates", "Check for updates")}${btn("reloadBuild", "Reload now", "dark")}</div><h3>Graphics</h3>${graphicsSwitch()}
- <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
- <div id="roomMusic"><div class="row graphics" role="group" aria-label="Music volume"><strong>Music</strong>${btn("music:off", "Off")}${btn("music:soft", "Soft")}${btn("music:full", "Full")}</div>
- <p class="small">Ease into Night · HoliznaCC0 · CC0</p></div>
- <div class="rule"></div><h3>Offline play</h3>
- <p class="small">In Safari, tap Share → Add to Home Screen. Enable Open as Web App. Open the new icon and download here before you travel.</p>
- <p id="status" role="status"></p><div class="row">${btn("download", "Download for offline play", "dark", "Download")}${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}</div>
- <p class="small" id="extraStatus" role="status"></p><div class="row">${btn("saveArt", "Save Detailed offline")}${btn("removeArt", "Remove artwork")}</div>
- <div class="rule"></div><h3>Transfer your progress</h3><p class="small">Safari and the Home Screen app use separate saves. Export here, then import the file in the other app.</p>
- <div class="row">${btn("export", "Export save", "", "Download")}${btn("import", "Import save", "", "Upload")}</div><div class="rule"></div>
- <div class="row">${btn("replay", "Quick practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}</div><div class="row">${btn("fresh", "Start fresh", "warn")}${backup ? btn("restore", "Restore previous workshop") : ""}</div>`,
-    "settings",
+  showDialog(
+    `<div class="topline">
+      <div><h2>Workshop settings</h2>
+        <p class="small">${saved}${previewBuild ? " · Separate playtest save" : ""}</p>
+      </div>
+      <div class="row releaseRow">
+        <span class="small" id="release" role="status"></span>
+        ${btn("updates", "Check for updates")}${btn("reloadBuild", "Reload now", "dark")}
+      </div>
+      ${btn("close", "", "", "X", 'aria-label="Close" autofocus')}
+    </div>
+    <div class="settingsBody">
+      <div class="settingsColumns">
+        <div>
+          <section>
+            <h3>Graphics</h3>
+            ${graphicsSwitch()}
+          </section>
+          <section>
+            <h3>Sound &amp; motion</h3>
+            <div class="settingsSwitches">
+              <button data-act="sound" role="switch">Sound<span aria-hidden="true"></span></button>
+              <button data-act="motion" role="switch">Reduce motion<span aria-hidden="true"></span></button>
+            </div>
+            <div id="roomMusic">
+              <div class="row graphics" role="group" aria-label="Music volume">
+                <strong>Music</strong>${btn("music:off", "Off")}${btn("music:soft", "Soft")}${btn("music:full", "Full")}
+              </div>
+              <p class="small">Ease into Night · HoliznaCC0 · CC0</p>
+            </div>
+          </section>
+        </div>
+        <div>
+          <section>
+            <h3>Offline play</h3>
+            <p class="small">In Safari, tap Share → Add to Home Screen. Turn on Open as Web App, then open the app and download the game.</p>
+            <div class="settingsGroup">
+              <p id="status" role="status"></p>
+              <div class="row">
+                ${btn("download", '<span id="downloadLabel"></span>', "dark", "Download")}
+                ${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}
+              </div>
+            </div>
+            <div class="row settingsArtwork">
+              <p class="small" id="extraStatus" role="status"></p>
+              ${btn("saveArt", "Save Detailed offline")}${btn("removeArt", "Remove artwork")}
+            </div>
+          </section>
+          <section>
+            <h3>Transfer your progress</h3>
+            <p class="small">Safari and the Home Screen app have separate saves. Export from one and import into the other.</p>
+            <div class="row">${btn("export", "Export save", "", "Download")}${btn("import", "Import save", "", "Upload")}</div>
+          </section>
+        </div>
+      </div>
+      <div class="row settingsFooter">
+        ${btn("replay", "Quick practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}
+        ${backup ? btn("restore", "Restore previous workshop") : ""}
+        ${btn("fresh", "Start fresh", "warn")}
+      </div>
+    </div>`,
+    true,
   );
+  settingsSwitches();
   offlineStatus();
   graphicsStatus();
   void refreshPack();
@@ -1010,6 +1065,9 @@ function settings() {
 function offlineStatus() {
   if (!$("status")) return;
   $("status").textContent = offline;
+  $("downloadLabel").textContent = ready
+    ? "Refresh"
+    : "Download for offline play";
   $("release").textContent = build
     ? `Build ${build} · ${releaseMessage}`
     : "Local development";
@@ -1489,7 +1547,7 @@ function action(act: string) {
         unlockAudio();
         beep();
       }
-      if (dialog.open) settings();
+      if (dialog.open) settingsSwitches();
       break;
     case "motion":
       s.reduced = !s.reduced;
@@ -1497,7 +1555,7 @@ function action(act: string) {
         $("bench")
           .getAnimations()
           .forEach((a) => a.cancel());
-      settings();
+      settingsSwitches();
       break;
     case "updates":
       void checkUpdates();
@@ -2132,7 +2190,7 @@ async function start() {
     busy = loading;
     offlineStatus();
     graphicsStatus();
-    if (!busy && dialog.open && modal === "settings") {
+    if (!busy && dialog.open && dialog.classList.contains("settings")) {
       if (!packBusy) packMessage = "";
       void refreshPack();
     }

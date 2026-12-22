@@ -811,6 +811,189 @@ dialog p {
 button.warn {
   color: #ab4128;
 }
+#dialog.settings {
+  --inset: clamp(18px, 3vw, 32px);
+  --space: clamp(16px, 2.6dvh, 24px);
+  --divider: 1px dashed #876d464d;
+  width: min(952px, 94vw);
+  max-width: calc(100vw - 44px);
+  max-height: min(91dvh, 100dvh - 68px);
+  padding: 0;
+  overflow: hidden;
+  font-size: clamp(15px, 1.2vw, 16px);
+}
+#dialog.settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+.settings :is(h2, h3, p) {
+  margin: 0;
+}
+.settings h2 {
+  font-size: clamp(23px, 2.15vw, 30px);
+}
+.settings h3 {
+  font-size: 1.3em;
+}
+.settings .small {
+  font-size: 0.9em;
+  line-height: 1.42;
+}
+.settings .topline {
+  padding: var(--space) var(--inset);
+  gap: 18px;
+  border-bottom: var(--divider);
+}
+.settings .topline p {
+  margin-top: 5px;
+}
+.settings .row {
+  gap: 10px;
+}
+.settings button {
+  min-height: 44px;
+  padding: 9px 14px;
+}
+.settings [data-act="close"] {
+  min-width: 44px;
+  padding: 0;
+}
+.settings .releaseRow {
+  margin-left: auto;
+  gap: 16px;
+  justify-content: flex-end;
+}
+.settings #release {
+  flex: 1 1 130px;
+  text-align: right;
+  text-wrap: balance;
+}
+.settingsBody {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: var(--space) var(--inset);
+}
+.settingsColumns {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+}
+.settingsColumns > div:first-child {
+  padding-right: var(--inset);
+  border-right: var(--divider);
+}
+.settingsColumns > div + div {
+  padding-left: var(--inset);
+}
+.settingsColumns section,
+.settingsGroup,
+#roomMusic {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.settingsColumns section + section {
+  margin-top: var(--space);
+  padding-top: var(--space);
+  border-top: var(--divider);
+}
+.settings .settingsArtwork {
+  margin-top: 6px;
+  gap: 14px;
+}
+.settingsArtwork p {
+  flex: 1 1 162px;
+}
+.settingsGroup .row button {
+  flex-grow: 1;
+}
+.settings .graphics button,
+.settings [data-act="export"],
+.settings [data-act="import"] {
+  flex: 1;
+}
+.settings .graphics strong {
+  margin-right: 10px;
+}
+.settingsSwitches {
+  display: grid;
+  gap: 6px;
+}
+#dialog .settingsSwitches button {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border: none;
+  gap: 10px;
+}
+.settingsSwitches button span {
+  margin-left: auto;
+  font-size: 0.9em;
+}
+.settingsSwitches button::after {
+  content: "";
+  width: 46px;
+  height: 27px;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 14px center, #fffbee 10px, transparent 11px),
+    #706c5e;
+}
+.settingsSwitches [aria-checked="true"]::after {
+  background:
+    radial-gradient(circle at 32px center, #fffbee 10px, transparent 11px),
+    #1d4539;
+}
+#roomMusic {
+  margin-top: 6px;
+}
+.settingsFooter {
+  margin-top: var(--space);
+  padding-top: var(--space);
+  border-top: var(--divider);
+}
+#dialog.settings button.warn {
+  color: #90371e;
+  border: 1px solid #ae543d80;
+  background: #eebc9b40;
+}
+.settingsFooter .warn {
+  margin-left: auto;
+}
+@media (max-height: 700px) {
+  #dialog.settings {
+    --space: 14px;
+  }
+}
+@media (max-width: 880px) {
+  .settings .topline {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .settings .topline > div:first-child {
+    flex: 1;
+  }
+  .settings .releaseRow {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .settings #release {
+    text-align: left;
+  }
+  .settingsColumns {
+    display: block;
+  }
+  .settingsColumns > div:first-child {
+    padding-right: 0;
+    border: none;
+  }
+  .settingsColumns > div + div {
+    margin-top: var(--space);
+    padding: var(--space) 0 0;
+    border-top: var(--divider);
+  }
+}
 input[type="number"] {
   width: 88px;
   padding: 8px;
