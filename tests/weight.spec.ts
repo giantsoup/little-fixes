@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { projects } from "../src/jobs";
 
 /** Counts canvases with a WebGL context and every draw call. */
 const count = (p: Page) =>
@@ -90,8 +91,16 @@ test("downloads stay small", async ({ page: p, browserName }) => {
     size: number;
   }[];
   // Before compression. The 3D engine belongs to the optional pack.
-  expect(size(core.filter((f) => f.path.endsWith(".js")))).toBeLessThan(150e3);
-  expect(size(core)).toBeLessThan(350e3);
+  expect(size(core.filter((f) => f.path.endsWith(".js")))).toBeLessThan(240e3);
+  expect(size(core)).toBeLessThan(460e3);
   const pack = await list("detailed.json");
-  expect(size(pack)).toBeLessThan(3e6);
+  expect(size(pack)).toBeLessThan(4.6e6);
+  // One gadget's artwork is all a player waits for on the way to a new job.
+  for (const k of projects.slice(2)) {
+    const own = pack.filter((f: { path: string }) =>
+      new RegExp(`/${k}[.-]`).test(f.path),
+    );
+    expect(own, k).toHaveLength(5);
+    expect(size(own), k).toBeLessThan(200e3);
+  }
 });

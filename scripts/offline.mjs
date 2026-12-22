@@ -42,6 +42,7 @@ for (const name of (await readdir("dist/detailed")).sort()) {
   if (name.startsWith(".")) continue;
   const file = join("dist/detailed", name);
   const data = await readFile(file);
+  if (!data.length) throw Error(name + " is empty. Pack the artwork again.");
   const id = digest(data).slice(0, 16);
   await mkdir(join("dist/detailed", id), { recursive: true });
   await rename(file, join("dist/detailed", id, name));

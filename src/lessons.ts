@@ -11,6 +11,20 @@ import {
 } from "./game";
 import { solve, type Result } from "./circuit";
 import { btn, feedback, predictionFeedback, schematic } from "./ui";
+import {
+  afterLesson,
+  enterStep,
+  laterPages,
+  lessonKind,
+  setupBoard,
+} from "./advanced";
+import { status } from "./bench";
+import {
+  chapters,
+  lessonFor,
+  names as gadgetNames,
+  projectAfter,
+} from "./jobs";
 import { calculation, inRange, resistorVolts, targetMA } from "./resistance";
 
 export const titles = [
@@ -21,6 +35,19 @@ export const titles = [
   "Measuring voltage",
   "LEDs and resistors",
   "Reading schematics",
+  "Two paths",
+  "Counting current",
+  "Sharing voltage",
+  "One-way street",
+  "Good enough, on paper",
+  "A resistor that notices",
+  "A small push",
+  "Filling up",
+  "Chips and a heartbeat",
+  "Yes, no and maybe",
+  "Remembering",
+  "Split the search",
+  "Blocks and joins",
 ];
 export const subtitles = [
   "Follow the path back to a battery",
@@ -30,6 +57,19 @@ export const subtitles = [
   "Compare two points and swap the probes",
   "Choose resistance for a target current",
   "Match a drawing to a real circuit",
+  "Give two lights a branch each",
+  "Put the meter into the loop",
+  "Divide a supply, then load it",
+  "Let current pass in one direction",
+  "Find the worst case before it finds you",
+  "Turn light into a voltage",
+  "Steer a large current with a small one",
+  "Make a delay with a capacitor",
+  "Power rails, pin 1 and a 555 timer",
+  "Logic, and inputs left floating",
+  "Two gates that hold on to a yes",
+  "Find one fault in three readings",
+  "Match what one part gives to what the next needs",
 ];
 export function setupLesson(s: State, lesson: number) {
   const c = s.course;
@@ -39,7 +79,8 @@ export function setupLesson(s: State, lesson: number) {
   if (lesson === 3) b.mode = "V";
   if (lesson === 4) b.parts = robotFault();
   if (lesson === 5) b.parts = [edge("s", "+", "A3"), edge("g", "-", "A15")];
-  if (lesson >= 6) {
+  if (lesson > 7) setupBoard(b, lesson);
+  else if (lesson >= 6) {
     b.parts = example();
     b.power = true;
     b.mode = "V";
@@ -72,31 +113,39 @@ function rearrange(b: Board) {
   ];
 }
 export function courseMenu(s: State) {
+  const link = (t: string, i: number) => {
+    const active = i + 1 === s.course.lesson;
+    return btn(
+      active ? "resumeLesson" : "lesson:" + (i + 1),
+      "<b>" +
+        (i + 1) +
+        "</b><span>" +
+        t +
+        "<small>" +
+        subtitles[i] +
+        "</small></span>",
+      "courseLink " + (active ? "current" : ""),
+      s.course.completed.includes(i + 1) ? "Check" : undefined,
+    );
+  };
+  const links = titles.map(link);
   return (
     "<p>Choose a lesson to start or replay. Your repair tickets stay saved.</p>" +
-    titles
-      .map((t, i) => {
-        const active = i + 1 === s.course.lesson;
-        return btn(
-          active ? "resumeLesson" : "lesson:" + (i + 1),
-          "<b>" +
-            (i + 1) +
-            "</b><span>" +
-            t +
-            "<small>" +
-            subtitles[i] +
-            "</small></span>",
-          "courseLink " + (active ? "current" : ""),
-          s.course.completed.includes(i + 1) ? "Check" : undefined,
-        );
-      })
+    links.slice(0, 7).join("") +
+    chapters
+      .slice(1)
+      .map(
+        ({ name, items }, i) =>
+          `<h3>Chapter ${i + 1} · ${name}</h3>` +
+          items.map((p) => links[lessonFor(p) - 1]).join(""),
+      )
       .join("") +
     btn("restartLesson", "Restart current lesson", "under wide", "RotateCcw") +
     btn("exitLesson", "Go to workbench", "soft wide", "Wrench")
   );
 }
 
-type Card = {
+export type Card = {
   title: string;
   why: string;
   task: string;
@@ -116,6 +165,14 @@ type Card = {
   controls?: string;
   diagram?: string;
   fail?: string;
+  /** What a “try:” button does. */
+  act?: (v: string) => void;
+  /** Takes a tapped contact, on steps that ask for one. */
+  tap?: (id: string) => void;
+  /** Steps where the meter’s setting or the power switch may change. */
+  meter?: boolean;
+  power?: boolean;
+  chart?: boolean;
 };
 export function courseView(s: State, b: Board, r: Result) {
   const c = s.course,
@@ -776,6 +833,8 @@ export function courseView(s: State, b: Board, r: Result) {
         demo: () => install(680),
       },
     ];
+  } else if (l > 7) {
+    pages = laterPages(l, c, b, r, { quiz, prediction, pair, volts });
   } else {
     const diagram = schematic(b, false);
     const match = (
@@ -872,7 +931,9 @@ export function courseView(s: State, b: Board, r: Result) {
         ? s.done.includes("robot")
           ? "Go to radio"
           : "Go to robot"
-        : "Lesson " + (l + 1) + " · " + titles[l];
+        : l > 7
+          ? ending(s, l)
+          : "Lesson " + (l + 1) + " · " + titles[l];
   const options =
     card.options
       ?.map((v, i) =>
@@ -928,7 +989,9 @@ export function courseView(s: State, b: Board, r: Result) {
   const html =
     '<div class="eyebrow">Lesson ' +
     l +
-    " of 7 · Step " +
+    " of " +
+    titles.length +
+    " · Step " +
     (c.step + 1) +
     " of " +
     pages.length +
@@ -942,6 +1005,7 @@ export function courseView(s: State, b: Board, r: Result) {
     card.why +
     "</p>" +
     (card.diagram || "") +
+    (card.chart ? '<div id="chart"></div>' : "") +
     recall +
     '<p class="learnTask">' +
     card.task +
@@ -955,22 +1019,24 @@ export function courseView(s: State, b: Board, r: Result) {
         : lampOn
           ? "Closed loop · Bulb on"
           : "Open loop · Bulb off"
-      : l >= 6
-        ? (l === 6 ? b.parts.find((p) => p.id === "r")?.ohms + " Ω · " : "") +
-          "LED current · " +
-          current
-        : l === 4 && c.step === 2
-          ? r.continuity("cathode", "-")
-            ? "Connected · Return path restored"
-            : "Open · Check the return path"
-          : l === 2 && c.hit
-            ? "You tapped " + nameOf(c.hit)
-            : l === 3 || l === 4 || l === 5
-              ? "Black · " +
-                (nameOf(b.black) || "—") +
-                "　 Red · " +
-                (nameOf(b.red) || "—")
-              : titles[l - 1];
+      : l > 7 && ![9, 10, 11, 13, 19, 20].includes(l)
+        ? status(lessonKind(l), b, r)
+        : l === 6 || l === 7
+          ? (l === 6 ? b.parts.find((p) => p.id === "r")?.ohms + " Ω · " : "") +
+            "LED current · " +
+            current
+          : l === 4 && c.step === 2
+            ? r.continuity("cathode", "-")
+              ? "Connected · Return path restored"
+              : "Open · Check the return path"
+            : l === 2 && c.hit
+              ? "You tapped " + nameOf(c.hit)
+              : l === 3 || l === 4 || l === 5 || l > 7
+                ? "Black · " +
+                  (nameOf(b.black) || "—") +
+                  "　 Red · " +
+                  (nameOf(b.red) || "—")
+                : titles[l - 1];
   return { card, last, html, message };
 }
 export function advanceLesson(s: State, last: boolean) {
@@ -982,6 +1048,7 @@ export function advanceLesson(s: State, last: boolean) {
     c.shown = false;
     c.step++;
     if (c.lesson === 6 && c.step === 6) b.red = b.black = "";
+    if (c.lesson > 7) enterStep(b, c.lesson, c.step);
     if (c.lesson === 4 && c.step === 3) {
       b.red = b.black = "";
       b.mode = "V";
@@ -997,6 +1064,21 @@ export function advanceLesson(s: State, last: boolean) {
     if (c.back === "robot") c.back = "radio";
   }
   if (c.lesson === 7) return s.done.includes("robot") ? "radio" : "robot";
+  if (c.lesson > 7) {
+    const next = afterLesson(s, c.lesson);
+    if (typeof next === "string") return next;
+    setupLesson(s, next);
+    return "lesson";
+  }
   setupLesson(s, c.lesson + 1);
   return "lesson";
+}
+function ending(s: State, l: number) {
+  const next = afterLesson(
+    { ...s, course: { ...s.course, completed: [...s.course.completed, l] } },
+    l,
+  );
+  return typeof next === "string"
+    ? (next === projectAfter(l) ? "Go to " : "Back to ") + gadgetNames[next]
+    : "Lesson " + next + " · " + titles[next - 1];
 }

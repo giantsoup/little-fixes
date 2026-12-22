@@ -241,9 +241,13 @@ main.shop #bench * {
   color: var(--paper);
   margin: 0;
 }
+#shelf .eyebrow {
+  color: #cfe0d3;
+}
 #shelf .stand {
-  width: min(19vh, 16vw);
-  height: min(17vh, 15vw);
+  --high: min(18vh, 14vw);
+  height: var(--high);
+  width: calc(var(--high) * var(--wide));
   display: grid;
   place-items: center;
 }
@@ -447,7 +451,8 @@ small {
   pointer-events: none;
 }
 #board {
-  aspect-ratio: 45/35;
+  --tall: 35;
+  aspect-ratio: 45 / var(--tall);
   border-radius: 2%;
   box-shadow:
     0 6px 0 #142a2c54,
@@ -482,7 +487,7 @@ small {
 .spot {
   pointer-events: auto;
   width: 5.6%;
-  height: 7.2%;
+  height: calc(252% / var(--tall));
   border-radius: 20%;
   cursor: crosshair;
 }
@@ -512,7 +517,7 @@ small {
     monospace;
   cursor: crosshair;
   width: 14%;
-  height: 9%;
+  height: calc(315% / var(--tall));
   background: #1c3635;
   color: #fff7de;
   border-radius: 6px;
@@ -568,7 +573,7 @@ small {
     0 4px 0 #142726,
     0 8px 12px #12232345;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--bins, 5), minmax(0, 1fr));
   gap: 5px;
 }
 #rack button {
@@ -1130,11 +1135,11 @@ input[type="number"] {
 .course #rack,
 .lesson1 #space,
 :is(.lesson1, .lesson2, .lesson6:not(.measure), .lesson7) #tools,
-:is(.lesson2, .lesson3, .lesson5) #gadget,
+:is(.lesson2, .lesson3, .lesson5, .lesson10, .lesson11, .lesson19) #gadget,
 :is(.lesson2, .lesson3) .terminal,
 .lesson3 #supply,
-.lesson5 [data-contact="anode"],
-.lesson5 [data-contact="cathode"] {
+:is(.lesson5, .lesson10, .lesson11, .lesson19)
+  :is([data-contact="anode"], [data-contact="cathode"]) {
   display: none;
 }
 .lesson1 #lamp {
@@ -1202,8 +1207,7 @@ input[type="number"] {
   color: white;
   flex: none;
 }
-.feedback b {
-  display: block;
+.feedback > div {
   margin-bottom: 4px;
 }
 main:not(.course) .feedback {
@@ -1468,4 +1472,202 @@ main:not(.course) .feedback {
   #artLoading > span {
     display: none;
   }
+}
+
+/* Tickets with a test sheet */
+.quote {
+  font-style: italic;
+  color: #46635a;
+}
+.knobs {
+  margin: 8px 0;
+}
+.knobs > small {
+  margin-bottom: 3px;
+}
+#note .knobs .row {
+  flex-wrap: nowrap;
+}
+.knobs button {
+  flex: 1;
+  min-height: 44px;
+  padding: 6px 5px;
+  font-size: 0.94em;
+}
+.sheet {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 6px;
+  font-size: 0.92em;
+  line-height: 1.25;
+}
+.sheet caption {
+  text-align: left;
+  font:
+    700 0.8em "Space Mono",
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: #54776a;
+  padding-bottom: 4px;
+}
+.sheet td {
+  padding: 6px 4px 6px 0;
+  border-top: 1px solid #c8cdb9;
+}
+.sheet td + td {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.sheet td:last-child {
+  width: 1.9em;
+  padding-right: 0;
+}
+.sheet small {
+  font-weight: 500;
+}
+.sheet button {
+  min-height: 44px;
+  min-width: 78px;
+  padding: 5px 9px;
+}
+.sheet .fresh td {
+  animation: noted 1.6s ease-out;
+}
+@keyframes noted {
+  from {
+    background: #ffd98c;
+  }
+}
+.still .sheet .fresh td {
+  animation: none;
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+  font-style: normal;
+  font-size: 0.9em;
+  color: #fff;
+  background: #176047;
+}
+.mark.no {
+  background: #9b3520;
+}
+.miss {
+  color: #8c2f1b;
+  font-weight: 600;
+}
+.batch {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+.batch i {
+  font: 700 0.8em/1 "Space Mono";
+  text-align: center;
+  padding: 7px 0;
+  border-radius: 6px;
+  background: #cfe9d6;
+  color: #124a37;
+}
+.batch .bad {
+  background: #f6c4b0;
+  color: #7f240f;
+}
+.blame {
+  display: grid;
+  gap: 5px;
+}
+.blame button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 44px;
+  font-size: 0.92em;
+}
+.gold {
+  font-size: 0.72em;
+  font-style: normal;
+  color: #2b1b02;
+  background: linear-gradient(120deg, #f7d57c, #d99f2b);
+  padding: 2px 7px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.chart {
+  touch-action: none;
+  margin: 10px 0;
+  cursor: ew-resize;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+}
+.chipName {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #dbe6df;
+  font:
+    700 1em/1 "Space Mono",
+    monospace;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+
+/* More leads share the terminal row, and a third setting joins the meter. */
+#board:is([data-leads="5"], [data-leads="6"]) .terminal {
+  width: 13.4%;
+  font-size: 0.9em;
+  gap: 2px;
+}
+#meter.amps .mode {
+  width: 28%;
+}
+.mode.A {
+  left: 36%;
+}
+
+/* Chapters on the shelf */
+#shelf .pager {
+  white-space: nowrap;
+  gap: 6px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+#shelf .pager button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px 3px;
+  font-size: 1.5em;
+}
+#shelf small {
+  color: inherit;
+  opacity: 0.85;
+}
+#shelf[data-count="4"] {
+  gap: 1.4vw;
+}
+#shelf[data-count="4"] article {
+  width: 21%;
+}
+#shelf article b {
+  line-height: 1.15;
+}
+dialog .courseLink + h3 {
+  margin-top: 20px;
+}
+
+/* The last repair turns the room down so everything on the shelf stands out. */
+.finale #shelf:before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -20vh -20vw -120vh;
+  background: linear-gradient(#0000 60vh, #06120fb3 70vh);
 }

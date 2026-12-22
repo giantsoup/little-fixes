@@ -27,7 +27,8 @@ import {
   Wrench,
   type IconNode,
 } from "lucide";
-import { kind, type Board, type State, tutorial, values } from "./game";
+import { kind, type Board, type State, tutorial } from "./game";
+import { bands, fromBin } from "./jobs";
 export const icons = {
   ZoomIn,
   Undo2,
@@ -115,7 +116,7 @@ export function feedback(
   choice = "",
 ) {
   const [symbol, title] = outcomes[outcome];
-  return `<div class="feedback" data-feedback="${outcome}" role="status" aria-atomic="true"><strong>${icon(symbol)}${title}</strong>${choice ? `<b>${escape(choice)}</b>` : ""}${explanation}</div>`;
+  return `<div class="feedback" data-feedback="${outcome}" role="status" aria-atomic="true"><strong>${icon(symbol)}${title}</strong>${choice ? `<div><b>${escape(choice)}</b></div>` : ""}${explanation}</div>`;
 }
 
 export function predictionFeedback(
@@ -130,32 +131,63 @@ export function predictionFeedback(
   );
 }
 
-export const ohm = (v: number) => (v === 1000 ? "1 kΩ" : v + " Ω");
-export function sample(n: number) {
-  const colors =
-    n === 680
-      ? ["#2054d7", "#808b91", "#7a3526"]
-      : n === 330
-        ? ["#f4751a", "#f4751a", "#7a3526"]
-        : ["#74371b", "#263132", "#ce4431"];
-  return (
-    '<svg viewBox="0 0 110 42" aria-hidden="true">' +
-    (n === 0
-      ? '<path d="M10 32 C10 0 100 0 100 32" fill="none" stroke="#20bdf2" stroke-width="6"/><path d="M10 28v12M100 28v12" stroke="#d4e2db" stroke-width="3"/><path d="M10 22v11M100 22v11" stroke="#142b31" stroke-width="8"/>'
-      : '<path stroke="#c0c9c9" stroke-width="3" d="M3 21h104"/><rect x="23" y="11" width="64" height="20" rx="7" fill="#eac789"/>' +
-        [...colors, "#b08630"]
-          .map(
-            (c, i) =>
-              '<rect x="' +
-              [30, 41, 52, 73][i] +
-              '" y="11" width="6" height="20" fill="' +
-              c +
-              '"/>',
-          )
-          .join("")) +
-    "</svg>"
-  );
+export const ohm = (v: number) => (v >= 1000 ? v / 1000 + " kΩ" : v + " Ω");
+/**
+ * A labelled row of buttons that shows which position a switch is in. With no
+ * key, each choice names its own action.
+ */
+export const knobs = (
+  b: Board,
+  label: string,
+  choices: [number | string, string][],
+  key = "",
+) =>
+  '<div class="knobs">' +
+  (label ? "<small>" + label + "</small>" : "") +
+  '<div class="row">' +
+  choices
+    .map(([v, text]) => {
+      const on = key && (b.knob[key] ?? 0) === v;
+      return btn(
+        key ? "knob:" + key + "=" + v : String(v),
+        text,
+        on ? "dark" : "soft",
+        undefined,
+        key ? `aria-pressed="${!!on}"` : "",
+      );
+    })
+    .join("") +
+  "</div></div>";
+export const css = (c: number) => "#" + c.toString(16).padStart(6, "0");
+/** What a bin's part looks like. */
+export function sample(bin: string) {
+  const { kind, ohms } = { ohms: 0, ...fromBin(bin) };
+  const art = {
+    wire: '<path d="M10 32 C10 0 100 0 100 32" fill="none" stroke="#20bdf2" stroke-width="6"/><path d="M10 28v12M100 28v12" stroke="#d4e2db" stroke-width="3"/><path d="M10 22v11M100 22v11" stroke="#142b31" stroke-width="8"/>',
+    diode:
+      '<path stroke="#c0c9c9" stroke-width="3" d="M3 21h104"/><rect x="29" y="11" width="52" height="20" rx="3" fill="#12191c" stroke="#7b8d8c"/><rect x="66" y="11" width="7" height="20" fill="#e4e9e6"/>',
+    cap: '<path stroke="#c0c9c9" stroke-width="3" d="M47 28v13M63 28v13"/><rect x="36" y="1" width="38" height="30" rx="4" fill="#3a74ad"/><rect x="62" y="1" width="7" height="30" fill="#cfdce2"/><path d="M36 6h38" stroke="#24507d" stroke-width="2"/>',
+    resistor:
+      '<path stroke="#c0c9c9" stroke-width="3" d="M3 21h104"/><rect x="23" y="11" width="64" height="20" rx="7" fill="#eac789"/>' +
+      (ohms ? [...bands(ohms), 0xb08630] : [])
+        .map(
+          (c, i) =>
+            `<rect x="${[30, 41, 52, 73][i]}" y="11" width="6" height="20" fill="${css(c)}"/>`,
+        )
+        .join(""),
+  };
+  return `<svg viewBox="0 0 110 42" aria-hidden="true">${art[kind]}</svg>`;
 }
+export const binName = (bin: string) => {
+  const p = { ohms: 0, uf: 0, ...fromBin(bin) };
+  return p.ohms
+    ? ohm(p.ohms)
+    : p.uf
+      ? p.uf + " µF"
+      : p.kind === "diode"
+        ? "Diode"
+        : "Jumper";
+};
 export function schematic(b: Board, radio: boolean, compare = false) {
   const r = '<path d="M-25 0h6l4 -8 7 16 8 -16 8 16 7 -16 4 8h6"/>';
   const led =

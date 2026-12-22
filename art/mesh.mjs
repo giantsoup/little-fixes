@@ -1,13 +1,13 @@
-// Simplifies the exported models and packs them for the game: node art/mesh.mjs
+// Simplifies the exported models and packs them for the game: node art/mesh.mjs [gadgets from cast.py]
 // Quantized, delta-coded and gzipped, in a layout src/detailed/mesh.ts reads.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { MeshoptSimplifier, MeshoptEncoder } from "meshoptimizer";
 
 await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
 const unused = new Set(["filament", "glass", "socket"]);
 
-function read(file) {
+function read(file, skip = unused) {
   const data = readFileSync(file);
   const size = data.readUInt32LE(12);
   const doc = JSON.parse(data.subarray(20, 20 + size));
@@ -31,7 +31,7 @@ function read(file) {
     );
   };
   return doc.nodes
-    .filter((n) => n.mesh !== undefined && !unused.has(n.name))
+    .filter((n) => n.mesh !== undefined && !skip.has(n.name))
     .map((n) => {
       if (n.rotation || n.scale || n.matrix)
         throw Error(n.name + " has an unapplied transform");
@@ -62,7 +62,41 @@ function octahedral(x, y, z) {
   return [x, y].map((v) => Math.round((v * 0.5 + 0.5) * 1023));
 }
 
-function pack(mesh, { bits, error, normals, uvs }) {
+/**
+ * Backs and undersides only ever cast shadows, so they lose most of their triangles first.
+ * Their edge with the visible side stays put.
+ */
+function rough(index, place, error) {
+  const seen = [],
+    away = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = index.slice(i, i + 3);
+    const [a, b, c] = tri.map((v) => place.subarray(v * 3, v * 3 + 3));
+    const u = [0, 1, 2].map((k) => b[k] - a[k]),
+      w = [0, 1, 2].map((k) => c[k] - a[k]);
+    const n = [0, 1, 2].map(
+      (k) => u[(k + 1) % 3] * w[(k + 2) % 3] - u[(k + 2) % 3] * w[(k + 1) % 3],
+    );
+    const size = Math.hypot(...n) || 1;
+    const hidden =
+      n[2] < -0.3 * size || (n[1] < -0.6 * size && n[2] < 0.25 * size);
+    (hidden ? away : seen).push(...tri);
+  }
+  if (!away.length) return index;
+  const [less] = MeshoptSimplifier.simplify(
+    new Uint32Array(away),
+    place,
+    3,
+    0,
+    error,
+    ["LockBorder", "Permissive"],
+  );
+  return [...seen, ...less];
+}
+
+/** `coarse` rounds normals to about a degree and UVs to half a texel, which gzips far better. */
+function pack(mesh, { bits, error, normals, uvs, coarse = false }) {
+  const snap = (v, step) => (coarse ? Math.round(v / step) * step : v);
   const min = [0, 1, 2].map((k) =>
       mesh.position.reduce(
         (m, v, i) => (i % 3 === k ? Math.min(m, v) : m),
@@ -85,11 +119,21 @@ function pack(mesh, { bits, error, normals, uvs }) {
       Math.round(((mesh.position[v * 3 + k] - min[k]) / span) * steps),
     );
     if (normals)
-      row.push(...octahedral(...mesh.normal.slice(v * 3, v * 3 + 3)));
+      row.push(
+        ...octahedral(...mesh.normal.slice(v * 3, v * 3 + 3)).map((n) =>
+          snap(n, 16),
+        ),
+      );
     if (uvs)
       row.push(
         ...[0, 1].map((k) =>
-          Math.round(Math.min(1, Math.max(0, mesh.uv[v * 2 + k])) * 8191),
+          Math.min(
+            8191,
+            snap(
+              Math.round(Math.min(1, Math.max(0, mesh.uv[v * 2 + k])) * 8191),
+              5,
+            ),
+          ),
         ),
       );
     const key = row.join();
@@ -107,13 +151,14 @@ function pack(mesh, { bits, error, normals, uvs }) {
       ...(uvs ? mesh.uv.slice(v * 2, v * 2 + 2) : [0, 0]),
     ]),
   );
+  if (coarse) index = rough(index, place, error * 14);
   [index] = MeshoptSimplifier.simplifyWithAttributes(
     new Uint32Array(index),
     place,
     3,
     extra,
     5,
-    [0.35, 0.35, 0.35, 1, 1],
+    coarse ? [0.25, 0.25, 0.25, 0.5, 0.5] : [0.35, 0.35, 0.35, 1, 1],
     null,
     0,
     error,
@@ -157,7 +202,7 @@ function pack(mesh, { bits, error, normals, uvs }) {
   };
 }
 
-function write(name, meshes) {
+function write(name, meshes, most = Infinity) {
   const head = Buffer.from(JSON.stringify(meshes.map((m) => m.head)));
   const words = meshes.flatMap((m) => m.words);
   // Low bytes, then high bytes: the high plane is nearly all zero.
@@ -171,30 +216,57 @@ function write(name, meshes) {
   const zipped = gzipSync(out, { level: 9 });
   writeFileSync(`public/detailed/${name}.mesh`, zipped);
   console.log(name, Math.round(zipped.length / 1024), "KB\n");
+  return zipped.length <= most;
 }
 
 const E = Number(process.env.ERROR ?? 0.0009);
-write(
-  "props",
-  read("art/out/props-raw.glb").map((m) =>
-    pack(m, {
-      bits: 12,
-      // The robot's vent slats are finer than the rest.
-      error: m.name === "robot" ? E / 3 : E,
-      normals: true,
-      uvs: m.uv.length > 0,
-    }),
-  ),
-);
-write(
-  "room",
-  read("art/out/room-raw.glb").map((m) =>
-    // The walls take all their shading from the plates.
-    pack(m, {
-      bits: 14,
-      error: E / 2.5,
-      normals: false,
-      uvs: m.name === "panes",
-    }),
-  ),
-);
+const names = process.argv.slice(2);
+if (!names.length) {
+  write(
+    "props",
+    read("art/out/props-raw.glb").map((m) =>
+      pack(m, {
+        bits: 12,
+        // The robot's vent slats are finer than the rest.
+        error: m.name === "robot" ? E / 3 : E,
+        normals: true,
+        uvs: m.uv.length > 0,
+      }),
+    ),
+  );
+  write(
+    "room",
+    read("art/out/room-raw.glb").map((m) =>
+      // The walls take all their shading from the plates.
+      pack(m, {
+        bits: 14,
+        error: E / 2.5,
+        normals: false,
+        uvs: m.name === "panes",
+      }),
+    ),
+  );
+}
+const cast = names.length
+  ? names
+  : readdirSync("art/out")
+      .map((f) => f.match(/^(\w+)-raw\.glb$/)?.[1])
+      .filter((n) => n && n !== "props" && n !== "room");
+for (const name of cast) {
+  const file = `art/out/${name}-raw.glb`;
+  if (!existsSync(file)) throw Error("Bake " + name + " first");
+  const models = read(file, new Set());
+  // Fine gadgets give up a little shape until the file is small enough.
+  for (let error = E * 0.6; ; error *= 1.25) {
+    const meshes = models.map((m) =>
+      pack(m, {
+        bits: 11,
+        coarse: true,
+        error: m.name === name ? error : E * 2,
+        normals: true,
+        uvs: m.uv.length > 0,
+      }),
+    );
+    if (write(name, meshes, 51_000) || error > E * 6) break;
+  }
+}

@@ -1,6 +1,7 @@
-"""Compress art/out into public/detailed."""
+"""Compress art/out into public/detailed. Name some of cast.py's gadgets to pack only those."""
 
 import subprocess
+import sys
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -63,21 +64,60 @@ def reflections():
     avif(im, "around", 80, subsampling="4:4:4")
 
 
-plate("shop", 66, (3072, 1536), glow=0.42)
-plate("bench", 66, (2560, 1280))
-plate("outside", 45, (675, 512))
-for atlas, size, fine in (("robot", 1024, 512), ("radio", 1024, 512), ("kit", 1024, 1024)):
-    skin(f"{atlas}-color", 62, size)
-    skin(f"{atlas}-orm", 60, fine)
-    skin(f"{atlas}-normal", 74, fine)
-for name in ("robot-ink", "radio-ink"):
+def ticket(name, q=45, size=2 / 3):
     im = Image.open(OUT / f"{name}.png")
-    avif(im.resize((im.width * 2 // 3, im.height * 2 // 3), Image.LANCZOS), name, 45)
-if (OUT / "title.png").exists():
-    # The title only ever appears out of focus.
-    im = Image.open(OUT / "title.png").convert("RGB").filter(ImageFilter.GaussianBlur(3.5))
-    avif(im.resize((800, 555), Image.LANCZOS), "title", 50)
-reflections()
-subprocess.run(["node", "art/mesh.mjs"], cwd=HERE.parent, check=True)
+    avif(im.resize((round(im.width * size), round(im.height * size)), Image.LANCZOS), name, q)
+
+
+# Atlas sizes for the gadgets in cast.py: color, then the finer data maps. Quality drops until the maps fit.
+CAST = {
+    n: (768, 384)
+    for n in "owl lantern music torch badge moth clock alarm lighthouse jar doorbell jukebox watch".split()
+}
+BUDGET = 110_000
+
+
+def gadget(name):
+    size, fine = CAST[name]
+    ticket(f"{name}-ink", 30, 0.56)
+    rest = sum((DEST / f"{name}{end}").stat().st_size for end in (".mesh", "-ink.avif"))
+    for drop in range(-12, 40, 4):
+        skin(f"{name}-color", 60 - drop, size)
+        skin(f"{name}-orm", 52 - drop, fine)
+        skin(f"{name}-normal", 66 - drop, fine)
+        total = rest + sum((DEST / f"{name}-{k}.avif").stat().st_size for k in ("color", "orm", "normal"))
+        if total <= BUDGET:
+            break
+    print(f"{total / 1000:6.1f} KB  {name}, quality {-drop:+}, mesh {(DEST / f'{name}.mesh').stat().st_size / 1000:.1f}", flush=True)
+
+
+def shop():
+    plate("shop", 66, (3072, 1536), glow=0.42)
+    plate("bench", 66, (2560, 1280))
+    plate("outside", 45, (675, 512))
+    for atlas, size, fine in (("robot", 1024, 512), ("radio", 1024, 512), ("kit", 1024, 1024)):
+        skin(f"{atlas}-color", 62, size)
+        skin(f"{atlas}-orm", 60, fine)
+        skin(f"{atlas}-normal", 74, fine)
+    for name in ("robot-ink", "radio-ink"):
+        ticket(name)
+    if (OUT / "title.png").exists():
+        # The title only ever appears out of focus.
+        im = Image.open(OUT / "title.png").convert("RGB").filter(ImageFilter.GaussianBlur(3.5))
+        avif(im.resize((800, 555), Image.LANCZOS), "title", 50)
+    reflections()
+
+
+names = sys.argv[1:]
+if wrong := set(names) - set(CAST):
+    sys.exit(f"Not in the cast: {', '.join(sorted(wrong))}")
+cast = names or [n for n in CAST if (OUT / f"{n}-raw.glb").exists()]
+subprocess.run(["node", "art/mesh.mjs", *names], cwd=HERE.parent, check=True)
+if not names:
+    shop()
+for n in cast:
+    gadget(n)
 for f in sorted(DEST.iterdir()):
+    if names and f.name.split(".")[0].split("-")[0] not in names:
+        continue
     print(f"{f.stat().st_size // 1024:6} KB  {f.name}")

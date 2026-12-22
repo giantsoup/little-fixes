@@ -13,9 +13,12 @@ import {
   board,
   checked,
   fresh,
-  edge,
   example,
+  edge,
+  leadColor,
   points,
+  layTerminals,
+  boardTall,
   letters,
   dist,
   isHole,
@@ -29,8 +32,44 @@ import {
   type XY,
   type Job,
 } from "./game";
-import { solve, type Part } from "./circuit";
-import { btn, ib, icon, sample, note, escape, ohm } from "./ui";
+import { live, solve, type Part, type Result } from "./circuit";
+import type { Kind } from "./cast";
+import { sizes, exits } from "./gadgets";
+import {
+  batch,
+  bench,
+  checkKeys,
+  glowOf,
+  lively,
+  observe,
+  proven,
+  sheets,
+  spec,
+  status,
+  tick,
+  wakeAt,
+  watchTest,
+  works,
+} from "./bench";
+import {
+  binOf,
+  bins,
+  chapterOf,
+  chapters,
+  fixtures,
+  fromBin,
+  isProject,
+  lessonFor,
+  pin,
+  projects,
+  railed,
+  type Project,
+} from "./jobs";
+import { lessonEvent, lessonKind, opened, upNext } from "./advanced";
+import { recorder } from "./chart";
+import { pages, ticket, titleOf } from "./ticket";
+import { titles } from "./lessons";
+import { btn, ib, icon, sample, note, escape, ohm, binName, css } from "./ui";
 import { scene } from "./scene";
 import type { Stage } from "./detailed";
 import {
@@ -84,7 +123,7 @@ const dialog = $<HTMLDialogElement>("dialog"),
   main = document.querySelector("main")!;
 let s = fresh(),
   b = s.boards.lesson,
-  res = solve(b.parts, false),
+  res: Result = solve(b.parts, false),
   // Started on first use, so Detailed doesn't pay for it.
   render3D: ReturnType<typeof scene> | undefined,
   // Present only while Detailed graphics are on.
@@ -95,6 +134,17 @@ let selected = "",
   moving = "",
   reveal = "",
   showDiagram = true,
+  showLegs = false,
+  /** The chapter on the workshop shelf. */
+  page = 0,
+  /** Every contact on the current bench. */
+  contacts = layTerminals("practice"),
+  laid: Kind = "practice",
+  /** Charge and logic levels carried from one moment to the next. */
+  memory = live(),
+  /** The last batch of badges. */
+  twenty: number[] = [],
+  news: string[] = [],
   strip = "",
   undo: Board[] = [];
 let saved = "Saved locally",
@@ -109,7 +159,11 @@ let audio: AudioContext | undefined,
 let toastTimer = 0,
   anim = 0;
 const group = (id: string) =>
-  isHole(id) ? (id[0] < "F" ? "T" : "B") + id.slice(1) : "";
+  !isHole(id)
+    ? ""
+    : id[0] > "J"
+      ? id[0]
+      : (id[0] < "F" ? "T" : "B") + id.slice(1);
 const partAt = (id: string) => b.parts.find((p) => p.a === id || p.b === id);
 const selectedPart = () => b.parts.find((p) => p.id === selected);
 let lessonView: ReturnType<typeof courseView> | undefined,
@@ -119,15 +173,23 @@ const at = (l: number, step?: number) =>
   learning() &&
   s.course.lesson === l &&
   (step === undefined || s.course.step === step);
-const sceneJob = () => (at(4) ? "robot" : s.job);
+/** The gadget above the board. Lessons borrow one when they need it. */
+const cast = (): Kind =>
+  learning() ? lessonKind(s.course.lesson) : kind(s.job);
 const practice = () => s.job === "practice";
 const compare = () => s.job === "compare";
 const free = () => s.job.endsWith("Lab");
+/** Later repairs carry a test sheet. */
+const sheeted = () => !learning() && !!pages[kind(s.job)];
 const pass = () =>
-  b.power &&
-  res.ledMA > 0.1 &&
-  (s.job === "robot" ||
-    (s.job === "radio" && inRange(res.ledMA) && b.measured));
+  sheeted()
+    ? !free() && proven(kind(s.job), b)
+    : b.power &&
+      res.ledMA > 0.1 &&
+      (s.job === "robot" ||
+        (s.job === "radio" && inRange(res.ledMA) && b.measured));
+/** The parts a bin or a moving part would add, as far as fitting goes. */
+const body = (bin: string, p?: Part) => (bin ? fromBin(bin).kind : p?.kind);
 function toast(text: string) {
   const t = $("toast");
   t.textContent = text;
@@ -197,15 +259,33 @@ function snapshot() {
 function changeJob(j: Job) {
   if (practice() && j !== "practice" && s.step < 4) s.step = 4;
   const was = s.shelf;
-  if ((j === "robot" || j === "radio") && !s.done.includes(j)) s.returnJob = j;
+  if (isProject(j) && !s.done.includes(j)) s.returnJob = j;
   s.job = j;
   b = s.boards[j];
+  rest();
+  twenty = [];
+  showLegs = false;
   s.shelf = s.collapsed = false;
   undo = [];
   clearTools();
-  showDiagram = true;
+  // The test sheet comes first on later tickets.
+  showDiagram = !sheeted();
   update();
   if (was) zoomScene();
+}
+/** Lets go of every button and empties the capacitors. */
+function rest() {
+  memory = live();
+  clock = 0;
+  if (b.knob.start) b.knob.start = 0;
+  if (b.sheet.ring) b.sheet.ring = 0;
+  if (cast() === "alarm")
+    chart.reset({
+      span: 8,
+      roll: false,
+      line: { volts: wakeAt, label: "3.2 V" },
+    });
+  if (cast() === "lighthouse") chart.reset({ span: 3, roll: true });
 }
 function zoomScene() {
   if (stage) return stage.glide(s.shelf);
@@ -230,10 +310,17 @@ function workshop() {
   if (practice() && s.step < 4)
     return toast("Finish or skip practice to unlock the workshop.");
   s.shelf = !s.shelf;
+  if (s.shelf) page = chapterOf(currentProject());
+  finale = false;
   clearTools();
   update();
   zoomScene();
 }
+/** The repair in hand, or the next one waiting. */
+const currentProject = (): Project => {
+  const k = kind(learning() ? s.course.back : s.job);
+  return isProject(k) ? k : (upNext(s) ?? "watch");
+};
 function fit() {
   b.x = b.y = 0;
   b.zoom = 1;
@@ -316,20 +403,33 @@ function describe() {
     );
   if (p)
     return (
-      (p.ohms ? ohm(p.ohms) : "Jumper") +
+      binName(binOf(p)) +
       " · " +
       nameOf(p.a) +
       " → " +
       nameOf(p.b) +
       " " +
+      (p.kind === "diode" ? btn("flip", "Turn around") : "") +
       btn("remove", "Return to bin") +
       btn("cancel", "Done")
     );
-  if (first) return nameOf(first) + " → choose the second contact.";
+  if (first)
+    return (
+      nameOf(first) +
+      (tool === "diode"
+        ? " → choose where the striped end goes."
+        : " → choose the second contact.")
+    );
   if (tool)
     return (
       "Pick the first " +
-      (tool === "wire" ? "contact." : "hole for the " + tool + " Ω resistor.")
+      (tool === "wire"
+        ? "contact."
+        : tool === "diode"
+          ? "hole. Current will flow from here to the stripe."
+          : "hole for the " +
+            binName(tool) +
+            (fromBin(tool).kind === "cap" ? " capacitor." : " resistor."))
     );
   if (practice())
     return [
@@ -340,6 +440,12 @@ function describe() {
       "The light is on!",
     ][s.step];
   if (pass()) return "It works! Inspect your circuit or stamp the ticket.";
+  if (sheeted())
+    return b.power
+      ? status(cast(), b, res)
+      : free()
+        ? "Experiment on a copy · power off"
+        : "Tap a lead to move it, or choose a part below.";
   if (b.power && s.job === "radio" && inRange(res.ledMA))
     return "Set the meter to V. Probe both ends of your resistor.";
   if (b.power)
@@ -367,20 +473,20 @@ function instruction() {
     ((tool || first || moving) && !selectedPart()
       ? btn("cancel", "Cancel")
       : "");
-  const p = selectedPart();
+  const p = selectedPart(),
+    stock = bins[cast()];
+  $("rack").style.setProperty("--bins", String(stock.length + 1));
   $("rack").innerHTML =
-    [0, ...values]
-      .map((v) => {
-        const k = v ? String(v) : "wire";
-        return btn(
+    stock
+      .map((k) =>
+        btn(
           "part:" + k,
-          sample(v) + (v ? ohm(v) : "Jumper"),
-          (tool === k ? "active " : "") +
-            (p && (p.ohms || 0) === v ? "home" : ""),
+          sample(k) + binName(k),
+          (tool === k ? "active " : "") + (p && binOf(p) === k ? "home" : ""),
           undefined,
           'data-bin="' + k + '"',
-        );
-      })
+        ),
+      )
       .join("") +
     btn(
       "reveal",
@@ -394,6 +500,19 @@ function instruction() {
 }
 function reading() {
   const probes = b.red && b.black;
+  if (b.mode === "A") {
+    const ma = res.meterMA;
+    return b.trip.startsWith("Fuse")
+      ? ["FUSE", "NEW ONE FITTED"]
+      : !probes
+        ? ["— —", "MILLIAMPS"]
+        : !b.power
+          ? ["0.00", "POWER OFF"]
+          : [
+              ma.toFixed(Math.abs(ma) < 100 ? 2 : 0).replace(/^-(0.00)$/, "$1"),
+              "mA DC",
+            ];
+  }
   if (b.mode === "C")
     return b.power
       ? ["OFF?", "TURN POWER OFF"]
@@ -411,6 +530,12 @@ function reading() {
         ? ["— —", "FLOATING"]
         : [v.toFixed(2), "V DC"];
 }
+/** The meter can count current once Lesson 9 has introduced it. */
+const amps = () =>
+  learning()
+    ? s.course.lesson >= 9
+    : s.course.completed.includes(9) ||
+      (projects as readonly string[]).indexOf(kind(s.job)) > 2;
 function tools() {
   $("supply").innerHTML = btn(
     "power",
@@ -421,6 +546,7 @@ function tools() {
     'aria-label="Toggle power"',
   );
   const [v, message] = reading();
+  $("meter").classList.toggle("amps", amps());
   $("meter").innerHTML =
     '<div class="brand">FLUFF 17</div><div id="screen" role="status">' +
     v +
@@ -441,11 +567,22 @@ function tools() {
       undefined,
       'aria-label="DC voltage"',
     ) +
+    (amps()
+      ? btn(
+          "A",
+          "mA",
+          "mode A " + (b.mode === "A" ? "active" : ""),
+          undefined,
+          'aria-label="Milliamps"',
+        )
+      : "") +
     ib("dial", "Turn dial", "RotateCcw").replace(
       'class=""',
       'class="dial" style="color:transparent"',
     ) +
-    '<span class="jack" style="left:4%">COM</span><span class="jack" style="right:4%">V Ω</span>';
+    '<span class="jack" style="left:4%">COM</span><span class="jack" style="right:4%">V Ω' +
+    (amps() ? " mA" : "") +
+    "</span>";
   $("probes").innerHTML = (["black", "red"] as const)
     .map((t) =>
       btn(
@@ -460,29 +597,59 @@ function tools() {
     .join("");
 }
 function shelf() {
-  const robot = s.done.includes("robot"),
-    radio = s.done.includes("radio");
-  $("shelf").innerHTML = s.shelf
-    ? `<article data-hook="sign"><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}</article>` +
-      (["robot", "radio"] as const)
-        .map((k, i) => {
-          const locked = i && !robot,
-            done = s.done.includes(k);
-          return `<article data-hook="${k}"><div id="s-${k}" class="stand">${done ? "" : icon(locked ? "LockKeyhole" : "Wrench")}</div><b>${i ? "Pocket radio" : "The dark eye"}</b><div class="row">${locked ? "Repair the robot first" : btn("job:" + k + (done ? "Lab" : ""), done ? "Experiment" : "Take job", done ? "soft" : "orange")}${i && radio ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
-        })
-        .join("") +
-      btn("bench", "<span>Resume bench</span>", "resume")
-    : "";
+  if (!s.shelf) return void ($("shelf").innerHTML = "");
+  const { name, items } = chapters[page],
+    finished = items.filter((k) => s.done.includes(k)).length,
+    next = upNext(s),
+    ahead = next && chapterOf(next) !== page ? chapterOf(next) : -1;
+  $("shelf").dataset.count = String(items.length);
+  $("shelf").classList.toggle("chapter", page > 0);
+  const card = (k: Project) => {
+    const done = s.done.includes(k),
+      open = opened(s, k),
+      before = projects[projects.indexOf(k) - 1],
+      lesson = lessonFor(k),
+      ready = !before || s.done.includes(before);
+    const button = done
+      ? btn("job:" + k + "Lab", "Experiment", "soft")
+      : open
+        ? btn("job:" + k, "Take job", "orange")
+        : ready
+          ? btn("lesson:" + lesson, "Learn: " + titles[lesson - 1], "orange")
+          : `<small>${before === "robot" ? "Repair the robot first" : "Lesson " + lesson + " · " + titles[lesson - 1]}</small>`;
+    return `<article data-hook="${k}"><div id="s-${k}" class="stand" style="--wide:${Math.min(1.25, sizes[k].units / 78).toFixed(2)}">${done ? "" : icon(open ? "Wrench" : "LockKeyhole")}</div><b>${titleOf(k)}${s.boards[k].sheet.gold && done ? ' <i class="gold">Gold stamp</i>' : ""}</b><div class="row">${button}${k === "radio" && done ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
+  };
+  const turn = (to: number, label: string, sign: string) =>
+    btn(
+      "page:" + to,
+      sign,
+      to === ahead || (ahead > page && to === page + 1) ? "orange" : "soft",
+      undefined,
+      `aria-label="${label}"` + (chapters[to] ? "" : " disabled"),
+    );
+  $("shelf").innerHTML =
+    `<article data-hook="sign"><div class="eyebrow">${page ? "Chapter " + page : "Repair shop"}</div><h2>${page ? name : "Little Fixes"}</h2><p>${finished} of ${items.length} restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}<div class="row pager">${turn(page - 1, "Previous chapter", "‹")}<span>${page + 1} / ${chapters.length}</span>${turn(page + 1, "Next chapter", "›")}</div>${s.done.length === projects.length ? btn("finale", finale ? "Lights up" : "Run everything", "orange") : ""}</article>` +
+    items.map(card).join("") +
+    btn("bench", "<span>Resume bench</span>", "resume");
 }
 function update(persist = true) {
   if (!drag) $("glass").hidden = true;
-  res = solve(b.parts, b.power);
+  const k = cast();
+  if (k !== laid) {
+    contacts = layTerminals(k);
+    laid = k;
+  }
+  const moment = () => bench(k, b, memory, lively(k) ? tick : 0);
+  res = moment();
+  if (learning()) lessonEvent(s.course, b, res);
   if (res.trip) {
     b.trip = res.trip;
     b.power = false;
-    res = solve(b.parts, false);
+    res = moment();
     beep(100, 0.4);
   }
+  news = sheeted() && !free() ? observe(k, b, res) : [];
+  if (news.length) beep(700, 0.12);
   if (
     s.job === "radio" &&
     b.power &&
@@ -526,6 +693,7 @@ function update(persist = true) {
         : "");
   document.body.classList.toggle("inWorkshop", s.shelf);
   document.body.classList.toggle("still", s.reduced);
+  document.body.classList.toggle("finale", s.shelf && finale);
   roomSound();
   const c = s.course;
   $("lamp").innerHTML = at(1)
@@ -545,11 +713,26 @@ function update(persist = true) {
         ?.classList.add("cue");
   }
   const notebook = $("note");
-  notebook.dataset.job = sceneJob();
+  notebook.style.setProperty("--drawing", `var(--${k}-ink)`);
+  notebook.classList.toggle("sheeted", sheeted());
+  notebook.dataset.job =
+    learning() && s.course.lesson < 8 && !at(4) ? "lesson" : k;
   const previous = notebook.querySelector(".feedback")?.textContent;
   notebook.innerHTML =
     lessonView?.html ??
-    note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram);
+    (sheeted() && !s.collapsed
+      ? ticket(s, b, res, {
+          schem: showDiagram,
+          legs: showLegs,
+          twenty,
+          gap: chart.gap().toFixed(2) + " s",
+          held: chart.held,
+          news: news,
+        })
+      : note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram));
+  $("chart")?.append(chart.el);
+  chart.paint();
+  tune(k);
   const response = notebook.querySelector<HTMLElement>(".feedback");
   if (response && response.textContent !== previous && !s.shelf) {
     const bottom =
@@ -573,29 +756,195 @@ function update(persist = true) {
           { duration: 230, easing: "ease-out" },
         );
   }
+  notebook
+    .querySelector("tr.fresh")
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   layout();
   if (persist) save();
+  run();
+}
+
+// ---- circuits that move by themselves ----
+const chart = recorder(() => {
+  const button = $("note").querySelector('[data-act="useMarks"]');
+  if (button)
+    button.textContent = "Record A to B · " + chart.gap().toFixed(2) + " s";
+  const hold = $("note").querySelector('[data-act="holdChart"]');
+  if (hold) {
+    hold.textContent = "Run the chart";
+    hold.className = "dark";
+  }
+});
+let clock = 0,
+  flips = 0,
+  loop = 0,
+  before = 0,
+  shown = 0,
+  short = false,
+  finale = false;
+/** A capacitor keeps the circuit moving, and so does an input nobody is holding. */
+const animated = () =>
+  !s.shelf &&
+  !document.hidden &&
+  b.power &&
+  lively(cast()) &&
+  (res.undecided.length > 0 || b.parts.some((p) => p.kind === "cap"));
+function run() {
+  if (loop || !(animated() || (finale && s.shelf && !document.hidden))) return;
+  before = performance.now();
+  loop = requestAnimationFrame(step);
+}
+document.addEventListener("visibilitychange", run);
+function step(now: number) {
+  loop = 0;
+  const gone = Math.min(0.1, (now - before) / 1000);
+  before = now;
+  clock += gone;
+  if (finale && s.shelf) {
+    if (now - shown > 60) {
+      shown = now;
+      draw();
+    }
+    return void (loop = requestAnimationFrame(step));
+  }
+  if (!animated()) return;
+  const k = cast(),
+    was = glowOf(k, b, res),
+    level = () =>
+      k === "alarm"
+        ? res.voltage("wake", "-")
+        : res.voltage(pin(fixtures.lighthouse![0], 3), "-");
+  if (clock > flips) {
+    // An undecided input changes its mind at no particular moment.
+    flips = clock + 0.15 + Math.random() * 0.5;
+    for (const id of res.undecided) memory.noise[id] = Math.random() < 0.5;
+  }
+  const busy = b.parts.some((p) => p.kind === "cap");
+  const steps = busy ? Math.max(1, Math.round(gone / tick)) : 1;
+  for (let i = 0; i < steps; i++) {
+    res = bench(k, b, memory, gone / steps);
+    if (res.trip) return update();
+    const t = clock - gone + (gone * (i + 1)) / steps;
+    if ($("chart") && (k !== "alarm" || b.knob.start))
+      chart.add(t, level() ?? 0);
+    if (k === "alarm" && !learning() && b.knob.start && woke(t)) return;
+  }
+  if ($("chart") && !chart.held && now - shown > 30) {
+    shown = now;
+    chart.paint();
+  }
+  if (learning() && lessonEvent(s.course, b, res)) return update();
+  const levels = glowOf(k, b, res);
+  if (levels.some((v, i) => Math.abs(v - was[i]) > 0.02)) draw();
+  const line = $("message").querySelector("span");
+  if (line && !tool && !selected && !moving && !first) {
+    const text = learning() ? lessonLine() : describe();
+    if (line.innerHTML !== text) line.innerHTML = text;
+  }
+  const [v, unit] = reading(),
+    screen = $("screen");
+  if (screen && screen.dataset.v !== v + unit) {
+    screen.dataset.v = v + unit;
+    screen.innerHTML = v + "<b>" + unit + "</b>";
+  }
+  loop = requestAnimationFrame(step);
+}
+const lessonLine = () => courseView(s, b, res).message;
+/** Starts a timed run from the press of the alarm's button. */
+function begin() {
+  const { sheet } = b;
+  if (b.knob.start) return;
+  short = Math.abs(res.voltage("wake", "-") ?? 0) > 0.3;
+  if (!learning() && sheets.alarm!.every(({ key }) => sheet[key] !== undefined))
+    clearRuns();
+  if (
+    sheets.alarm!.some(
+      ({ key, ok }) => sheet[key] !== undefined && !ok(sheet[key]),
+    )
+  )
+    clearRuns();
+  b.knob.start = 1;
+  sheet.ring = 0;
+  clock = 0;
+  chart.reset({
+    span: 8,
+    roll: false,
+    line: { volts: wakeAt, label: "3.2 V" },
+  });
+  beep(620);
+}
+function clearRuns() {
+  for (const { key } of sheets.alarm!) delete b.sheet[key];
+}
+function woke(t: number) {
+  const up = (res.voltage("wake", "-") ?? 0) >= wakeAt;
+  if (!up && t < 14) return false;
+  b.knob.start = 0;
+  if (!up) {
+    toast("It never reached 3.2 V. Check the path from Start to Wake.");
+    update();
+    return true;
+  }
+  const row = sheets.alarm!.find(({ key }) => b.sheet[key] === undefined);
+  if (!free() && row) b.sheet[row.key] = t;
+  if (short) b.measured = true;
+  b.sheet.ring = 1;
+  const mine = b;
+  for (let i = 0; i < 6; i++)
+    setTimeout(
+      () => b === mine && b.sheet.ring && beep(i % 2 ? 1250 : 1050, 0.12),
+      i * 190,
+    );
+  setTimeout(() => {
+    mine.sheet.ring = 0;
+    if (b === mine) update();
+  }, 1500);
+  update();
+  return true;
+}
+let playing = false;
+/** The music box plays a few notes each time it gets the voltage it likes. */
+function tune(k: Kind) {
+  const on = k === "music" && glowOf(k, b, res)[0] === 1;
+  if (on && !playing)
+    [659, 784, 988, 784, 880, 659, 587, 659].forEach((hz, i) =>
+      setTimeout(() => playing && beep(hz, 0.45), 200 + i * 210),
+    );
+  playing = on;
 }
 function layout() {
   const el = $("space"),
     w = el.clientWidth,
     h = el.clientHeight;
-  const bare = at(2) || at(3);
-  const k = kind(sceneJob());
+  const bare = at(2) || at(3),
+    k = cast(),
+    tall = boardTall(k),
+    extra = (tall - 35) / 2,
+    loose = [5, 10, 11, 19].some((l) => at(l));
+  $("board").style.setProperty("--tall", String(tall));
+  $("board").dataset.leads = String(
+    contacts.filter((id) => !isHole(id)).length,
+  );
   // Gadget size in board units. Detailed models are drawn at the scale of the approved renders.
-  const [gw, gh] = stage
-    ? { practice: [13, 8.6], robot: [18, 19.3], radio: [20, 15] }[k]
-    : { practice: [13, 8.45], robot: [11, 11], radio: [16, 10.4] }[k];
-  const clearance = stage && k !== "robot" ? 27.4 : 24.4,
+  const [gw, gh] = stage ? stage.size(k) : simpleSize(k);
+  const clearance = (stage && k !== "robot" ? 27.4 : 24.4) + extra,
     rise = clearance + gh,
-    span = stage && !at(5) ? rise + 19 : 55;
+    span = stage && !loose ? rise + 19 + extra : extra ? 60.6 : 55;
   // In the workshop view the whole board sits on the mat, whatever the bench zoom.
   const zoom =
     stage && s.shelf ? { x: 0, y: 0, k: 1 } : { x: b.x, y: b.y, k: b.zoom };
   const scale = Math.min(w / 50, h / (bare ? 41 : span)) * zoom.k;
   const size = scale * 45;
   const x = w / 2 + zoom.x * scale,
-    middle = bare ? 0 : stage ? (at(5) ? 2 : rise - span / 2 + 0.5) : 6.8,
+    middle = bare
+      ? 0
+      : stage
+        ? loose
+          ? 2
+          : rise - span / 2 + 0.5
+        : extra
+          ? 6.4
+          : 6.8,
     y = h / 2 + (middle + zoom.y) * scale;
   Object.assign($("board").style, {
     width: size + "px",
@@ -607,14 +956,17 @@ function layout() {
     width: gw * scale + "px",
     height: gh * scale + "px",
     left: x + "px",
-    top: y - (stage ? clearance + gh / 2 : 28.6) * scale + "px",
+    top:
+      y -
+      (stage ? clearance + gh / 2 : extra ? 26.4 + gh / 2 : 28.6) * scale +
+      "px",
   });
   let labels = "";
   for (let i = 1; i <= 17; i++)
     for (const top of [-16.65, 16.64])
       labels +=
         '<span class="label" style="' +
-        pos(points["A" + i].x, top) +
+        spotAt(points["A" + i].x, top) +
         '">' +
         i +
         "</span>";
@@ -622,10 +974,19 @@ function layout() {
     for (const dx of [-21.8, 21.8])
       labels +=
         '<span class="label" style="' +
-        pos(dx, points[l + 1].y) +
+        spotAt(dx, points[l + 1].y) +
         '">' +
         l +
         "</span>";
+  for (const f of fixtures[k] ?? []) {
+    const mark = (at: XY, text: string) =>
+      (labels += `<span class="chipName" style="${spotAt(at.x, at.y)}">${text}</span>`);
+    if (f.kind === "chip") {
+      const a = points[pin(f, 1)],
+        z = points[pin(f, f.pins / 2)];
+      mark({ x: (a.x + z.x) / 2, y: 0 }, f.label);
+    } else f.holes.forEach((hole, i) => mark(points[hole], "CBE"[i]));
+  }
   $("markers").innerHTML = labels;
   markers();
   if (stage) {
@@ -637,18 +998,34 @@ function layout() {
 // Shelf tags hang from the lip beneath the object they belong to.
 function hang() {
   if (!stage || !s.shelf) return;
-  const hooks = stage.hooks();
-  for (const el of $("shelf").querySelectorAll<HTMLElement>("[data-hook]")) {
-    const { x, y } = hooks[el.dataset.hook as keyof typeof hooks];
-    el.style.left = x + "px";
+  const hooks = stage.hooks(chapters[page].items),
+    tags = [...$("shelf").querySelectorAll<HTMLElement>("[data-hook]")].map(
+      (el) => ({ el, ...(hooks[el.dataset.hook!] ?? hooks.sign), was: 0 }),
+    );
+  // Tags wider than the gap between two gadgets nudge each other along.
+  tags.forEach((tag, i) => {
+    tag.was = tag.x;
+    const last = tags[i - 1];
+    if (last)
+      tag.x = Math.max(
+        tag.x,
+        last.x + (last.el.offsetWidth + tag.el.offsetWidth) / 2 + 7,
+      );
+  });
+  const drift = tags.reduce((sum, t) => sum + t.x - t.was, 0) / tags.length;
+  for (const { el, x, y } of tags) {
+    el.style.left = x - drift + "px";
     el.style.top = y + "px";
   }
 }
-function pos(x: number, y: number) {
-  return (
-    "left:" + (50 + (x / 45) * 100) + "%;top:" + (50 + (y / 35) * 100) + "%"
-  );
+function simpleSize(k: Kind) {
+  const { units, tall } = sizes[k];
+  // The first three keep the size they've always had. A taller board leaves a little less room.
+  const scale = Math.min(0.148, (railed(k) ? 9.4 : 11.2) / tall);
+  return [units * scale, tall * scale];
 }
+const spotAt = (x: number, y: number) =>
+  `left:${50 + (x / 45) * 100}%;top:${50 + (y / boardTall(cast())) * 100}%`;
 function markers() {
   let targets: string[] = lessonView?.card.targets ?? [];
   if (practice())
@@ -660,10 +1037,11 @@ function markers() {
       [],
     ][s.step];
   if (s.job === "robot" && b.hint === 3) targets = ["E15", "E16"];
-  $("contacts").innerHTML = Object.entries(points)
-    .map(([id, p]) => {
+  $("contacts").innerHTML = contacts
+    .map((id) => {
+      const p = points[id];
       const is = isHole(id);
-      const css =
+      const look =
         (is ? "spot" : "terminal") +
         (strip && group(id) === strip ? " strip" : "") +
         (targets.includes(id) ? " target" : "") +
@@ -671,13 +1049,13 @@ function markers() {
         (partAt(id)?.id === selected ? " sel" : "");
       return (
         '<span class="' +
-        css +
+        look +
         '" data-contact="' +
         id +
         '" style="' +
-        pos(p.x, p.y) +
+        spotAt(p.x, p.y) +
         ";--col:" +
-        (id === "+" || id === "anode" ? "#fb6543" : "#243234") +
+        css(leadColor(id)) +
         '" aria-label="' +
         nameOf(id) +
         '">' +
@@ -695,24 +1073,49 @@ function screen(p: XY) {
   const r = $("board").getBoundingClientRect();
   return {
     x: r.x + r.width / 2 + (p.x * r.width) / 45,
-    y: r.y + r.height / 2 + (p.y * r.height) / 35,
+    y: r.y + r.height / 2 + (p.y * r.width) / 45,
   };
 }
 function local(p: XY) {
   const r = $("board").getBoundingClientRect();
   return {
     x: ((p.x - r.x - r.width / 2) * 45) / r.width,
-    y: ((p.y - r.y - r.height / 2) * 35) / r.height,
+    y: ((p.y - r.y - r.height / 2) * 45) / r.width,
   };
 }
+/** What stands on the shelf, and how brightly each piece glows. */
+const display = () =>
+  chapters[page].items.map((k) => ({
+    kind: k as Kind,
+    done: s.done.includes(k),
+    levels: s.done.includes(k) ? party(k) : [],
+  }));
+/** With everything repaired, the whole shop can run at once. */
+function party(k: Kind) {
+  if (!finale || s.reduced) return [1, 1];
+  const wave = (rate: number, share: number) =>
+    (clock * rate) % 1 < share ? 1 : 0;
+  const moves: Partial<Record<Kind, () => number[]>> = {
+    lighthouse: () => [wave(1, 0.55)],
+    watch: () => [wave(1, 0.5)],
+    jukebox: () => [wave(1.5, 0.6)],
+    alarm: () => [wave(2.5, 0.5) * wave(0.4, 0.5)],
+    owl: () => [wave(0.23, 0.9), wave(0.19, 0.9)],
+    moth: () => [0.75 + 0.25 * Math.sin(clock * 3)],
+    doorbell: () => [wave(0.35, 0.7)],
+    jar: () => [wave(0.3, 0.5)],
+  };
+  return moves[k]?.() ?? [1, 1];
+}
 function draw() {
+  const levels = glowOf(cast(), b, res);
   if (stage) {
     stage.draw({
       board: b,
-      job: sceneJob(),
-      ma: res.ledMA,
+      kind: cast(),
+      levels,
       shelf: s.shelf,
-      done: s.done,
+      shown: display(),
       still:
         s.reduced || matchMedia("(prefers-reduced-motion: reduce)").matches,
       course: at(1) ? s.course : undefined,
@@ -726,7 +1129,7 @@ function draw() {
   }
   if (expecting) return;
   render3D ??= scene($<HTMLCanvasElement>("scene"));
-  render3D(b, sceneJob(), res.ledMA, s.shelf, s.done);
+  render3D(b, cast(), levels, s.shelf ? display().filter((g) => g.done) : []);
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
     const d = probe
@@ -769,18 +1172,17 @@ function draw() {
       clip.height +
       '"/></clipPath></defs><g clip-path="url(#matclip)">';
     if ($("gadget").clientWidth)
-      for (const id of ["anode", "cathode"]) {
-        const p = screen(points[id]),
-          r = $("gadget").getBoundingClientRect();
-        svg += cord(
-          {
-            x: r.x + r.width * (id === "anode" ? 0.28 : 0.72),
-            y: r.bottom - 2,
-          },
-          { x: p.x, y: p.y - $("board").clientWidth / 30 },
-          id === "anode" ? "#f66945" : "#17292d",
-        );
-      }
+      contacts
+        .filter((id) => !isHole(id) && id !== "+" && id !== "-")
+        .forEach((id, i) => {
+          const p = screen(points[id]),
+            r = $("gadget").getBoundingClientRect();
+          svg += cord(
+            { x: r.x + r.width * exits[cast()][i], y: r.bottom - 2 },
+            { x: p.x, y: p.y - $("board").clientWidth / 30 },
+            css(leadColor(id)),
+          );
+        });
     svg += "</g>";
     if ($("meter").clientWidth)
       for (const t of ["red", "black"] as const) {
@@ -838,12 +1240,14 @@ let detailed = false,
   packReady = false;
 let graphicsRequest = 0,
   packCheck = 0;
+/** Share of one gadget's artwork, while it's on its way. */
+let pieceShare: number | undefined;
 /** One loading bar, shown wherever a player might be waiting. */
 const artBar = () =>
   '<div class="artBar" hidden><progress max="100" aria-label="Loading Detailed graphics"></progress><b aria-hidden="true"></b></div>';
 function artProgress() {
-  const percent =
-    artShare === undefined ? undefined : Math.floor(artShare * 100);
+  const share = loadingArt ? artShare : pieceShare,
+    percent = share === undefined ? undefined : Math.floor(share * 100);
   for (const bar of document.querySelectorAll<HTMLElement>(".artBar")) {
     bar.hidden = !loadingArt;
     const progress = bar.querySelector("progress")!;
@@ -852,7 +1256,9 @@ function artProgress() {
     bar.querySelector("b")!.textContent =
       percent === undefined ? "" : percent + "%";
   }
-  $("artLoading").hidden = !loadingArt;
+  $("artLoading").hidden = !loadingArt && pieceShare === undefined;
+  if (!loadingArt && pieceShare !== undefined)
+    $("artLoading").querySelector<HTMLElement>(".artBar")!.hidden = false;
 }
 function graphicsStatus() {
   for (const button of document.querySelectorAll<HTMLButtonElement>(
@@ -959,9 +1365,17 @@ async function graphics(on: boolean, remember = true) {
       expecting = false;
       document.documentElement.classList.toggle("detailed", on);
       stage?.dispose();
-      stage = open?.(() => {
-        document.body.classList.toggle("settled", s.shelf);
-      });
+      stage = open?.(
+        () => {
+          document.body.classList.toggle("settled", s.shelf);
+        },
+        (share, failed) => {
+          pieceShare = share;
+          artProgress();
+          if (failed)
+            toast("Part of the artwork didn’t arrive. It will try again.");
+        },
+      );
       roomSound();
       tools();
       layout();
@@ -1144,7 +1558,7 @@ function calc() {
   modalShow(
     "Pick a resistor",
     `
-    <p>For one lit LED and a resistor in a single loop, the same current passes through both. Aim for <b>4–5 mA through ${at(6) ? "this LED" : "the radio’s indicator LED"}</b>. Start in the middle at 4.5 mA.</p>
+    <p>For one lit LED and a resistor in a single loop, the same current passes through both. Aim for <b>4–5 mA through ${at(6) ? "this LED" : sheeted() ? "each LED" : "the radio’s indicator LED"}</b>. Start in the middle at 4.5 mA.</p>
     <h3>1 · Find the resistor voltage</h3>
     <div class="row"><label>Supply <input id="supplyV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.supply}"> V</label>
     <label>LED drop <input id="dropV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.ledDrop}"> V</label></div>
@@ -1154,7 +1568,7 @@ function calc() {
     <div class="ohmWork" id="required" aria-live="polite"></div>
     <h3>3 · Check an available part</h3>
     <div class="row"><label>Test <input id="ohms" type="number" inputmode="decimal" step="any" value="680" min="0"> Ω</label>
-    ${values.map((v) => btn("calc:" + v, ohm(v))).join("")}</div>
+    ${(sheeted() ? bins[cast()].map(Number).filter(Boolean) : values).map((v) => btn("calc:" + v, ohm(v))).join("")}</div>
     <p id="result" aria-live="polite"></p>
     <small>Changing these examples leaves the board alone. Reopen to reset the example.</small>`,
   );
@@ -1204,6 +1618,34 @@ function calc() {
   for (const input of dialog.querySelectorAll("input")) input.oninput = render;
   render();
 }
+function dividerCalc() {
+  const load = cast() === "music" ? 10000 : 0;
+  modalShow(
+    "Share a voltage",
+    `<p>Two resistors in a row share the supply. The point between them gets the lower one’s share.</p>
+    <div class="row"><label>Supply <input id="divV" type="number" inputmode="decimal" step="any" min="0" value="5"> V</label>
+    <label>Upper <input id="divA" type="number" inputmode="decimal" step="any" min="0" value="3300"> Ω</label>
+    <label>Lower <input id="divB" type="number" inputmode="decimal" step="any" min="0" value="6800"> Ω</label>
+    ${load ? '<label>Gadget <input id="divL" type="number" inputmode="decimal" step="any" min="0" value="10000"> Ω</label>' : ""}</div>
+    <div class="ohmWork" id="divOut" aria-live="polite"></div>
+    <small>${load ? "The gadget sits beside the lower resistor. Together they act like one smaller resistor." : "The light sensor is about 1 kΩ in bright light, 5 kΩ in the evening and 100 kΩ in the dark."}</small>`,
+  );
+  const value = (id: string) => $<HTMLInputElement>(id)?.valueAsNumber;
+  const render = () => {
+    const [v, a, z, l] = ["divV", "divA", "divB", "divL"].map(value);
+    if (!(v > 0 && a > 0 && z > 0) || (load && !(l > 0)))
+      return void ($("divOut").textContent = "Enter values above zero.");
+    const share = (low: number) => ((v * low) / (a + low)).toFixed(2),
+      both = load ? (z * l) / (z + l) : 0;
+    $("divOut").textContent =
+      `${v} V × ${z} ÷ (${a} + ${z}) = ${share(z)} V` +
+      (load
+        ? `\nLower and gadget together = ${Math.round(both)} Ω\nWith the gadget = ${share(both)} V`
+        : "");
+  };
+  for (const input of dialog.querySelectorAll("input")) input.oninput = render;
+  render();
+}
 function replay() {
   if (!learning() && !practice() && !free() && !compare()) s.returnJob = s.job;
   s.step = 0;
@@ -1245,11 +1687,12 @@ function togglePower() {
   clearTools();
   b.power = !b.power;
   b.trip = "";
+  rest();
   beep(b.power ? 550 : 220);
   update();
-  if (res.ledMA > 0) {
+  if (res.ledMA > 0 && !lively(cast())) {
     setTimeout(() => beep(760, 0.2), 100);
-    setTimeout(() => beep(kind(s.job) === "robot" ? 1100 : 940, 0.13), 215);
+    setTimeout(() => beep(cast() === "robot" ? 1100 : 940, 0.13), 215);
   }
 }
 function attach(t: "red" | "black", id: string) {
@@ -1279,10 +1722,24 @@ function allowEdit() {
   }
   return true;
 }
+/** A changed circuit needs measuring again. Lifting a jumper to fit the meter doesn't count. */
+function stale(was: Part[]) {
+  const stock = (parts: Part[]) =>
+    parts
+      .filter((p) => p.kind !== "wire")
+      .map(binOf)
+      .sort()
+      .join();
+  if (!lively(cast()) && stock(was) === stock(b.parts)) return;
+  twenty = [];
+  for (const key of Object.keys(b.sheet))
+    if (!/^(e\d\d|named|gold|tries)$/.test(key)) delete b.sheet[key];
+}
 function commit() {
   clearTools();
   b.trip = "";
-  b.measured = false;
+  if (!sheeted()) b.measured = false;
+  rest();
   if (
     practice() &&
     s.step >= 2 &&
@@ -1303,14 +1760,14 @@ function place(a: string, z: string) {
     );
   }
   const rest = p ? b.parts.filter((q) => q !== p) : b.parts;
-  const v = p ? p.ohms : Number(tool) || undefined;
-  const why = fits(rest, a, z, v);
+  const type = p ?? fromBin(tool);
+  const why = fits(rest, a, z, type.kind, cast());
   if (why) return toast(why);
   if (
     practice() &&
     (!["E11", "E16"].includes(a) ||
       !["E11", "E16"].includes(z) ||
-      v ||
+      type.kind !== "wire" ||
       s.step !== 1)
   ) {
     clearTools();
@@ -1320,17 +1777,30 @@ function place(a: string, z: string) {
     );
   }
   snapshot();
+  const was = structuredClone(b.parts);
   if (p) {
     if (p.a === moving) p.a = z;
     else p.b = z;
     p.bend = 0;
-  } else b.parts.push(edge(crypto.randomUUID(), a, z, v));
+  } else
+    b.parts.push({
+      id: crypto.randomUUID(),
+      a,
+      b: z,
+      bend: 0,
+      ...fromBin(tool),
+    });
+  stale(was);
   commit();
   if (at(4, 2) && res.continuity("cathode", "-")) beep(940, 0.28);
 }
 function contact(id: string) {
   if (learning()) {
     if (lessonView?.card.done) return;
+    if (lessonView?.card.tap) {
+      lessonView.card.tap(id);
+      return update();
+    }
     if (at(2) || (at(6) && !lessonView?.card.measure) || at(7)) {
       s.course.hit = id;
       return update();
@@ -1411,7 +1881,9 @@ function selectTool(k: string) {
 function remove() {
   if (practice() || !selectedPart() || !allowEdit()) return;
   snapshot();
+  const was = b.parts;
   b.parts = b.parts.filter((p) => p.id !== selected);
+  stale(was);
   commit();
 }
 function probeStep() {
@@ -1463,13 +1935,13 @@ function action(act: string) {
     if (["red", "black"].includes(k) && !probeStep())
       return toast("Follow the current lesson step.");
     if (
-      ["C", "V", "dial"].includes(k) &&
-      ((!at(3, 1) && !at(5, 0)) || card?.done)
+      ["C", "V", "A", "dial"].includes(k) &&
+      ((!at(3, 1) && !at(5, 0) && !card?.meter) || card?.done)
     )
       return toast("The meter is set for this exercise.");
     if (
       k === "power" &&
-      ((!at(4, 3) && !at(5, 0)) || card?.done || b.mode === "C")
+      ((!at(4, 3) && !at(5, 0) && !card?.power) || card?.done || b.mode === "C")
     )
       return toast(
         at(5, 0)
@@ -1518,6 +1990,130 @@ function action(act: string) {
       setupLesson(s, 6);
       s.course.step = 5;
       return changeJob("lesson");
+    case "try":
+      card?.act?.(v);
+      if (v === "empty") {
+        memory = live();
+        beep(300);
+      } else beep(460);
+      rewired();
+      break;
+    case "knob": {
+      const [name, to] = v.split("=");
+      if (
+        learning() &&
+        (!card?.controls?.includes(act) || (card.done && !card.keepControls))
+      )
+        return;
+      if (name === "start") {
+        if (!b.power) return toast("Switch on the 5 V supply first.");
+        begin();
+      } else {
+        b.knob[name] = Number(to);
+        beep(Number(to) ? 520 : 380, 0.06);
+      }
+      break;
+    }
+    case "unplug":
+      b.out = b.out === v ? "" : v;
+      beep(b.out ? 320 : 480);
+      break;
+    case "start":
+      if (!b.power) return toast("Switch on the 5 V supply first.");
+      begin();
+      break;
+    case "empty":
+      rest();
+      beep(300);
+      toast("The capacitor is empty.");
+      break;
+    case "holdChart":
+      chart.hold(!chart.held);
+      break;
+    case "useMarks": {
+      if (!b.power) return toast("Switch on, then hold the chart.");
+      if (!chart.held)
+        return toast(
+          "Hold the chart, then drag A and B to the start of two flashes.",
+        );
+      const gap = chart.gap();
+      if (gap < 0.03) return toast("Drag A and B apart first.");
+      b.sheet.period = gap;
+      beep(700, 0.12);
+      break;
+    }
+    case "twenty":
+      if (!b.power) return toast("Switch on the 5 V supply first.");
+      twenty = batch(b);
+      b.sheet.batch = twenty.filter((ma) => ma >= 3 && ma <= 5).length;
+      beep(b.sheet.batch === 20 ? 880 : 180, 0.25);
+      break;
+    case "checkKeys": {
+      if (!b.power) return toast("Switch on the 5 V supply first.");
+      const result = checkKeys(b, res);
+      if (result === "repeat")
+        return toast("Try another pair, then come back to this one.");
+      beep(result === "right" ? 760 : 150, 0.2);
+      break;
+    }
+    case "blame": {
+      const n = Number(v);
+      b.blame = b.blame.includes(n)
+        ? b.blame.filter((x) => x !== n)
+        : [...b.blame, n].slice(-2);
+      break;
+    }
+    case "name": {
+      const right = b.faults.every((f) => b.blame.includes(f));
+      b.sheet.tries = (b.sheet.tries ?? 0) + 1;
+      if (right) {
+        b.sheet.named = 1;
+        if (b.sheet.tries === 1) b.sheet.gold = 1;
+      } else b.blame = [];
+      beep(right ? 880 : 150, 0.25);
+      break;
+    }
+    case "play": {
+      if (!b.power) return toast("Switch on the 5 V supply first.");
+      const why = works("jukebox", b);
+      b.sheet.plays = why ? 0 : 1;
+      beep(why ? 150 : 880, 0.25);
+      if (why) toast(why);
+      break;
+    }
+    case "again":
+      s.boards.jukebox = board("jukebox");
+      return changeJob("jukebox");
+    case "expect":
+      b.sheet["e" + v] = b.sheet["e" + v] === 2 ? 1 : 2;
+      delete b.sheet["r" + v];
+      break;
+    case "runTests":
+      runTests();
+      break;
+    case "legs":
+      showLegs = !showLegs;
+      break;
+    case "divide":
+      return dividerCalc();
+    case "flip": {
+      const p = selectedPart();
+      if (!p || !allowEdit()) return;
+      snapshot();
+      [p.a, p.b] = [p.b, p.a];
+      commit();
+      return;
+    }
+    case "page":
+      if (chapters[Number(v)]) page = Number(v);
+      break;
+    case "finale":
+      finale = !finale;
+      if (finale)
+        [523, 659, 784, 1047].forEach((hz, i) =>
+          setTimeout(() => beep(hz, 0.4), i * 160),
+        );
+      break;
     case "lessons":
       return modalShow("Lessons", courseMenu(s));
     case "exitLesson":
@@ -1551,6 +2147,7 @@ function action(act: string) {
       break;
     case "resistance": {
       card?.selectOhms?.(Number(v));
+      rewired();
       beep();
       break;
     }
@@ -1558,6 +2155,7 @@ function action(act: string) {
       if (!card) return;
       clearTools();
       card.demo();
+      rewired();
       c.shown = !card.controls?.includes("showLesson");
       beep();
       break;
@@ -1583,7 +2181,7 @@ function action(act: string) {
     case "help":
       return modalShow(
         "Bench guide",
-        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Tap a probe and a contact. Probes stay put. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p>",
+        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Tap a probe and a contact. Probes stay put. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
       );
     case "music":
       if (v === "off" || v === "soft" || v === "full") {
@@ -1648,6 +2246,9 @@ function action(act: string) {
         s = prior;
         prior = undefined;
         b = s.boards[s.job];
+        page = chapterOf(currentProject());
+        finale = false;
+        rest();
         undo = [];
         clearTools();
         dialog.close();
@@ -1680,6 +2281,7 @@ function action(act: string) {
     case "undo":
       if (b.power) return toast("Switch off before undoing wiring.");
       if (!undo.length) return toast("No wiring changes to undo.");
+      twenty = [];
       b = s.boards[s.job] = undo.pop()!;
       commit();
       return;
@@ -1693,7 +2295,7 @@ function action(act: string) {
     case "reset":
       if (confirm("Reset this circuit? Other work will stay saved.")) {
         s.boards[s.job] = free()
-          ? structuredClone(s.boards[kind(s.job)])
+          ? structuredClone(s.boards[kind(s.job) as Project])
           : board(s.job);
         changeJob(s.job);
       }
@@ -1704,15 +2306,17 @@ function action(act: string) {
       if (s.done.includes("radio")) return workshop();
       return changeJob(s.done.includes("robot") ? "radio" : "robot");
     case "stamp": {
-      if (!pass() || (s.job !== "robot" && s.job !== "radio")) return;
+      if (!pass() || !isProject(s.job)) return;
       const j = s.job;
-      if (!s.done.includes(j)) {
-        s.done.push(j);
-        s.boards[(j + "Lab") as Job] = structuredClone(b);
-      }
+      if (!s.done.includes(j)) s.done.push(j);
+      s.boards[(j + "Lab") as Job] = structuredClone(b);
       beep(640);
-      changeJob(j === "robot" ? "radio" : "radioLab");
+      changeJob(j === "robot" ? "radio" : `${j}Lab`);
       workshop();
+      if (j === "watch") {
+        page = chapters.length - 1;
+        action("finale");
+      }
       return;
     }
     case "power":
@@ -1721,8 +2325,17 @@ function action(act: string) {
       return selectTool(v);
     case "C":
     case "V":
+    case "A":
     case "dial":
-      b.mode = k === "dial" ? (b.mode === "C" ? "V" : "C") : k;
+      if (b.trip.startsWith("Fuse")) b.trip = "";
+      b.mode =
+        k !== "dial"
+          ? k
+          : b.mode === "C"
+            ? "V"
+            : b.mode === "V" && amps()
+              ? "A"
+              : "C";
       beep();
       break;
     case "red":
@@ -1767,14 +2380,39 @@ function action(act: string) {
   update();
 }
 
+/** A lesson changed the board itself. */
+function rewired() {
+  memory.noise = {};
+  b.trip = "";
+}
+function runTests() {
+  if (!b.power) return toast("Switch on the 5 V supply first.");
+  let wrong = "";
+  for (const c of spec) {
+    const key = `${c.light}${c.set}`,
+      want = b.sheet["e" + key] === 2,
+      saw = watchTest(b, c),
+      right = saw === (want ? "flash" : "dark");
+    b.sheet["r" + key] = right && want === c.flash ? 1 : 0;
+    const when = `${["Bright", "Evening", "Dark"][c.light]}, watch ${c.set ? "set" : "off"}`;
+    if (want !== c.flash)
+      wrong ||= `Read the ticket again. ${when} asks for the wrong thing.`;
+    else if (!right)
+      wrong ||= `${when}: ${saw === "undecided" ? "an input is undecided or half on" : saw === "dark" ? "the lamp stayed dark" : "the lamp didn’t rest or flash as asked"}.`;
+  }
+  beep(wrong ? 150 : 880, 0.25);
+  if (wrong) toast(wrong);
+}
 function nearest(q: XY) {
   const p = local(q);
   let best = "",
     d = Infinity;
-  for (const [id, v] of Object.entries(points)) {
+  const hidden = [5, 10, 11, 19].some((l) => at(l));
+  for (const id of contacts) {
+    const v = points[id];
     if (
       !isHole(id) &&
-      (at(2) || at(3) || (at(5) && ["anode", "cathode"].includes(id)))
+      (at(2) || at(3) || (hidden && ["anode", "cathode"].includes(id)))
     )
       continue;
     const len = dist(v, p);
@@ -1798,7 +2436,8 @@ function magnify(q: XY, id: string, bad: boolean) {
   el.style.left = Math.min(innerWidth - margin, Math.max(q.x, margin)) + "px";
   el.style.top = (q.y > 180 ? q.y - (detailed ? 172 : 145) : q.y + 35) + "px";
   let body = '<rect width="96" height="72" fill="#fff9e7" rx="5"/>';
-  for (const [h, a] of Object.entries(points))
+  for (const h of contacts) {
+    const a = points[h];
     if (dist(p, a) < 6) {
       const x = 48 + (a.x - p.x) * 10,
         y = 36 + (a.y - p.y) * 10;
@@ -1811,6 +2450,7 @@ function magnify(q: XY, id: string, bad: boolean) {
         (partAt(h) ? "#dd7730" : "#25413a") +
         '"/>';
     }
+  }
   el.innerHTML =
     '<svg viewBox="0 0 96 72">' +
     body +
@@ -1906,7 +2546,7 @@ document.addEventListener("pointerdown", (e) => {
 function preview(q: XY, id: string) {
   if (!drag) return;
   const d = drag;
-  if (d.part && !d.part.ohms && !b.power) {
+  if (d.part?.kind === "wire" && !b.power) {
     const a = points[d.part.a],
       z = points[d.part.b],
       v = local(q);
@@ -1939,7 +2579,8 @@ function preview(q: XY, id: string) {
             b.parts.filter((t) => t !== ignore),
             other,
             id,
-            Number(d.bin || tool) || ignore?.ohms,
+            body(d.bin || tool, ignore),
+            cast(),
           )
         : !!partAt(id)));
   magnify(q, id, invalid);
@@ -1969,7 +2610,8 @@ document.addEventListener("pointermove", (e) => {
                   b.parts.filter((p) => p !== selectedPart()),
                   first,
                   id,
-                  Number(tool) || selectedPart()?.ohms,
+                  body(tool, selectedPart()),
+                  cast(),
                 )
               : !!partAt(id)));
         magnify(xy(e), id, blocked);
@@ -2040,7 +2682,7 @@ document.addEventListener("pointerup", (e) => {
     return remove();
   }
   if (d.part) {
-    if (d.bend !== d.part.bend && !d.part.ohms && !b.power) {
+    if (d.bend !== d.part.bend && d.part.kind === "wire" && !b.power) {
       const temp = d.part.bend;
       d.part.bend = d.bend;
       snapshot();
@@ -2195,6 +2837,9 @@ async function start() {
     toast("Could not read the workshop. Export changes before closing.");
   }
   b = s.boards[s.job];
+  rest();
+  showDiagram = !sheeted();
+  page = chapterOf(currentProject());
   $("loading").textContent = "Preparing the 3D bench…";
   const canvas = $<HTMLCanvasElement>("scene");
   canvas.addEventListener("webglcontextlost", (e) => {

@@ -9,9 +9,9 @@ const atlasOf = (name: string) =>
 export type Progress = (share: number) => void;
 /** The compressed 3D engine, which has already arrived when the artwork starts. */
 const engine = 160_000;
-function meter(report: Progress) {
-  let wanted = engine,
-    got = engine;
+function meter(report: Progress, already = 0) {
+  let wanted = already,
+    got = already;
   return {
     /** Counts a file's bytes on their way through. Every file starts before the first byte lands. */
     count(file: string, res: Response) {
@@ -109,8 +109,61 @@ async function reflections() {
   return map;
 }
 
+const surface = ([map, orm, normalMap]: T.Texture[]) =>
+  new T.MeshStandardMaterial({
+    map,
+    normalMap,
+    aoMap: orm,
+    roughnessMap: orm,
+    metalnessMap: orm,
+    metalness: 1,
+    roughness: 1,
+  });
+const skin = (n: string) => [
+  picture(n + "-color"),
+  picture(n + "-orm", false),
+  picture(n + "-normal", false),
+];
+const place = (
+  { geometry, origin, scale }: Awaited<ReturnType<typeof unpack>>[number],
+  material?: T.Material,
+) => {
+  const m = new T.Mesh(geometry, material);
+  m.position.copy(origin);
+  m.scale.setScalar(scale);
+  return m;
+};
+let loading = 0;
+/** One gadget's own artwork, fetched the first time it's needed. */
+export async function piece(name: string, report: Progress) {
+  if (!loading++) tally = meter(report);
+  try {
+    const [meshes, ...skins] = await Promise.all([
+      get(name + ".mesh", name, unpack),
+      ...skin(name),
+    ]);
+    const finish = surface(skins);
+    return {
+      /** A named mesh, or nothing when this gadget doesn't have it. */
+      mesh(part: string, material: T.Material = finish) {
+        const source = meshes.find((m) => m.name === part);
+        if (!source) return;
+        const m = place(source, material);
+        m.castShadow = m.receiveShadow = material === finish;
+        return m;
+      },
+      dispose() {
+        for (const t of skins) t.dispose();
+        finish.dispose();
+      },
+    };
+  } finally {
+    if (!--loading) tally = undefined;
+  }
+}
+export type Piece = Awaited<ReturnType<typeof piece>>;
 export async function load(report: Progress) {
-  tally = meter(report);
+  tally = meter(report, engine);
   const model = (name: string) => get(name + ".mesh", name, unpack);
   const [room, props, around, seated, above, outside, ...skins] =
     await Promise.all([
@@ -120,34 +173,12 @@ export async function load(report: Progress) {
       picture("shop"),
       picture("bench"),
       bitmap("outside"),
-      ...["robot", "radio", "kit"].flatMap((n) => [
-        picture(n + "-color"),
-        picture(n + "-orm", false),
-        picture(n + "-normal", false),
-      ]),
+      ...["robot", "radio", "kit"].flatMap(skin),
     ]);
   const finish: Record<string, T.Material> = {};
   ["robot", "radio", "kit"].forEach((name, i) => {
-    const [map, orm, normalMap] = skins.slice(i * 3, i * 3 + 3);
-    finish[name] = new T.MeshStandardMaterial({
-      map,
-      normalMap,
-      aoMap: orm,
-      roughnessMap: orm,
-      metalnessMap: orm,
-      metalness: 1,
-      roughness: 1,
-    });
+    finish[name] = surface(skins.slice(i * 3, i * 3 + 3));
   });
-  const place = (
-    { geometry, origin, scale }: (typeof props)[number],
-    material?: T.Material,
-  ) => {
-    const m = new T.Mesh(geometry, material);
-    m.position.copy(origin);
-    m.scale.setScalar(scale);
-    return m;
-  };
   const parts = new Map(props.map((p) => [p.name, p]));
   return {
     around,

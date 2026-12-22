@@ -10,6 +10,18 @@ import {
   targetMA,
 } from "../src/resistance";
 import { courseView, advanceLesson, setupLesson } from "../src/lessons";
+import { afterLesson, lessonKind, opened } from "../src/advanced";
+import { bench, lively } from "../src/bench";
+import { live } from "../src/circuit";
+import { lessonFor, projects } from "../src/jobs";
+import type { State } from "../src/game";
+
+/** The lesson's bench as the game would run it. */
+const running = (s: State, memory = live()) => {
+  const b = s.boards.lesson,
+    k = lessonKind(s.course.lesson);
+  return courseView(s, b, bench(k, b, memory, lively(k) ? 0.005 : 0));
+};
 
 test("each demonstration produces a valid, resumable result without skipping its explanation", () => {
   let s = fresh();
@@ -136,4 +148,56 @@ test("every quiz shows the choice and a retry hint, then confirms a correction",
     }
   }
   assert.equal(quizzes, 6);
+});
+
+test("lessons 8 to 20 can be finished step by step, and saved at every one", () => {
+  for (let l = 8; l <= 20; l++) {
+    let s = fresh();
+    s.done = [...projects.slice(0, l - 6)];
+    setupLesson(s, l);
+    s.job = "lesson";
+    const memory = live();
+    let quizzes = 0;
+    for (let i = 0; i < 12; i++) {
+      const where = `Lesson ${l} step ${i + 1}`;
+      const { card } = running(s, memory);
+      assert.equal(card.done, false, where + " starts finished");
+      if (card.options && !card.prediction) {
+        quizzes++;
+        card.demo();
+        const right = s.course.guess;
+        s.course.guess = right === "0" ? "1" : "0";
+        const retry = running(s, memory);
+        assert.ok(retry.card.fail, where + " needs a hint");
+        assert.match(retry.html, /data-feedback="retry"/);
+        s.course.guess = right;
+      } else card.demo();
+      s = checked(structuredClone(s));
+      const { card: after, last, html } = running(s, memory);
+      assert.ok(after.done, `${where}: ${after.title}`);
+      assert.doesNotMatch(html, /undefined|NaN/, where);
+      s.job = advanceLesson(s, last);
+      if (last) break;
+    }
+    assert.ok(quizzes, `Lesson ${l} asks something`);
+    assert.equal(s.job, projects[l - 6]);
+    assert.ok(s.course.completed.includes(l));
+  }
+});
+
+test("a project opens only after its lesson and the repair before it", () => {
+  const s = fresh();
+  assert.equal(opened(s, "robot"), true);
+  assert.equal(opened(s, "radio"), false);
+  s.done = ["robot", "radio"];
+  assert.equal(opened(s, "owl"), false);
+  s.course.completed = [8, 9];
+  assert.equal(opened(s, "owl"), true);
+  assert.equal(opened(s, "lantern"), false);
+  // Reading ahead leads back to the repair that's waiting.
+  assert.equal(afterLesson(s, 9), "owl");
+  s.done.push("owl");
+  assert.equal(afterLesson(s, 9), "lantern");
+  s.done.push("lantern");
+  assert.equal(afterLesson(s, 8), lessonFor("music"));
 });

@@ -1,18 +1,22 @@
 import * as T from "three";
-import { kind, isHole, points, type Board, type Job } from "../game";
+import { isHole, leadColor, points, type Board } from "../game";
+import { leads as leadsOf, type Kind } from "../cast";
+import { fixtures, pin as pinOf, railed } from "../jobs";
+import models from "./cast.json";
 import { lampKit, postHeight, type LampState } from "./lamp";
 import spec from "./stage.json";
 import { ambience } from "./ambience";
 import { attic, pose, sightline } from "./room";
 import { pane } from "./pane";
 import { sparks } from "./sparks";
-import type { Assets } from "./assets";
+import { piece, type Assets, type Piece } from "./assets";
 import {
   boardDepth,
   breadboard,
   cable,
   contactShadow,
   disposePaint,
+  fixture,
   glowTexture,
   landing,
   meterCord,
@@ -24,13 +28,42 @@ import {
 type Rect = { x: number; y: number; w: number; h: number };
 type View = {
   board: Board;
-  job: Job;
-  ma: number;
+  kind: Kind;
+  /** How brightly each of its lights shines. 1 is as designed. */
+  levels: number[];
   shelf: boolean;
-  done: string[];
+  /** The gadgets on this page of the shelf, left to right. */
+  shown: { kind: Kind; levels: number[] }[];
   still: boolean;
   course?: LampState;
 };
+/** Reports how much of a gadget's own artwork has arrived. */
+export type OnPiece = (share?: number, failed?: boolean) => void;
+type V3 = [number, number, number];
+type Model = {
+  g: T.Group;
+  wide: number;
+  deep: number;
+  mid: number;
+  shelf: number;
+  /** Where each lead leaves the model. */
+  tail: Record<string, V3>;
+  light(levels: number[]): void;
+};
+type Entry = {
+  wide: number;
+  high: number;
+  deep: number;
+  mid: number;
+  shelf: number;
+  tail: Record<string, V3>;
+  lights: { at: V3; size: number; color: string; lens: string }[];
+};
+const made = models as unknown as Partial<Record<Kind, Entry>>;
+const two = ([x, y, z]: V3, at = 0, a = "anode", k = "cathode") => ({
+  [a]: [at - x, y, z] as V3,
+  [k]: [at + x, y, z] as V3,
+});
 const desk = 0.075,
   eye = spec.bench.eye,
   tall = spec.bench.height;
@@ -49,7 +82,7 @@ const surfaces = [
 ] as const;
 type Surface = (typeof surfaces)[number];
 
-export function stage(assets: Assets, onSettle: () => void) {
+export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
   const sound = ambience();
   const canvas = document.createElement("canvas");
   canvas.id = "stage";
@@ -177,7 +210,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       clearcoatRoughness: 0.04,
     });
 
-  function robot() {
+  function robot(): Model {
     const g = new T.Group(),
       mat = lens(0x07090e, 0xff5a12);
     const iris = prop("eye", mat);
@@ -193,9 +226,10 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 1.39,
       mid: 2.6,
       shelf: 0.8,
-      tail: [0.3, 1, 1.06],
-      light(ma: number) {
-        const k = Math.min(1, ma / 4),
+      tail: two([0.3, 1, 1.06]),
+      light([level = 0]) {
+        const ma = level * 4,
+          k = Math.min(1, ma / 4),
           hot = T.MathUtils.clamp((ma - 4) / 9, 0, 1);
         mat.emissive.setRGB(1, 0.17 + hot * 0.2, 0.02 + hot * 0.05);
         mat.emissiveIntensity = k * 1.5;
@@ -204,7 +238,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       },
     };
   }
-  function radio() {
+  function radio(): Model {
     const g = new T.Group(),
       mat = lens(0x4a0c06, 0xff2a08);
     const pip = prop("lamplet", mat);
@@ -220,18 +254,20 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 0.76,
       mid: 1.95,
       shelf: 0.8,
-      tail: [0.42, 0.1, 0.3],
-      light(ma: number) {
-        const k = Math.min(1, ma / 4);
+      tail: two([0.42, 0.1, 0.3]),
+      light([level = 0]) {
+        const k = Math.min(1, level);
         mat.emissiveIntensity = k * 2;
         spark.material.opacity = k * 0.8;
         dial.material.opacity = k * 0.42;
       },
     };
   }
-  function indicator() {
+  function indicator(
+    [body, glow, edge, middle] = [0x8c1009, 0xff2408, 0xff3414, 0xffc0a0],
+  ): Model {
     const g = new T.Group(),
-      mat = lens(0x8c1009, 0xff2408);
+      mat = lens(body, glow);
     mat.transparent = true;
     mat.opacity = 0.93;
     const dome = new T.Mesh(
@@ -252,9 +288,9 @@ export function stage(assets: Assets, onSettle: () => void) {
     );
     dome.position.z = -0.08;
     dome.castShadow = true;
-    const spark = halo(0xff3414, 2.6);
+    const spark = halo(edge, 2.6);
     spark.position.set(0, 1.35, -0.08);
-    const core = halo(0xffc0a0, 0.7);
+    const core = halo(middle, 0.7);
     core.position.set(0, 1.3, -0.08);
     g.add(prop("holder"), dome, core, spark);
     return {
@@ -263,17 +299,122 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 0.3,
       mid: 0,
       shelf: 0,
-      tail: [0.45, 0.17, 0.86],
-      light(ma: number) {
-        const k = Math.min(1, ma / 9);
+      tail: two([0.45, 0.17, 0.86]),
+      light([level = 0]) {
+        const ma = level * 4,
+          k = Math.min(1, ma / 9);
         mat.emissiveIntensity = ma ? 0.5 + k * 1.2 : 0;
         core.material.opacity = ma ? 0.4 + k * 0.5 : 0;
         spark.material.opacity = ma ? 0.3 + k * 0.6 : 0;
       },
     };
   }
-  const gadgets = { robot: robot(), radio: radio(), practice: indicator() };
-  type Name = keyof typeof gadgets;
+  /** Two indicators side by side, for the lesson on branches. */
+  function pair(): Model {
+    const g = new T.Group(),
+      amber = indicator([0x8a4a05, 0xff9a1c, 0xffa030, 0xffe2a8]),
+      blue = indicator([0x0b2f7a, 0x2f8dff, 0x3f97ff, 0xc4e6ff]);
+    amber.g.position.x = -1.25;
+    blue.g.position.x = 1.25;
+    g.add(amber.g, blue.g);
+    return {
+      ...amber,
+      g,
+      wide: 4.7,
+      tail: {
+        ...two([0.45, 0.17, 0.86], -1.25, "amberA", "amberK"),
+        ...two([0.45, 0.17, 0.86], 1.25, "blueA", "blueK"),
+      },
+      light([a = 0, z = 0]) {
+        amber.light([a]);
+        blue.light([z]);
+      },
+    };
+  }
+  /** A gadget with its own artwork, described in cast.json. */
+  function crafted(name: Kind, spec: Entry, art: Piece): Model {
+    const g = new T.Group();
+    g.add(art.mesh(name)!);
+    const glass = art.mesh(
+      "glass",
+      new T.MeshPhysicalMaterial({
+        color: 0xfff4e0,
+        transparent: true,
+        opacity: 0.2,
+        roughness: 0.06,
+        clearcoat: 1,
+        depthWrite: false,
+      }),
+    );
+    const lights = spec.lights.map(({ at, size, color, lens: dark }, i) => {
+      const glow = new T.Color(color),
+        mat = lens(new T.Color(dark).getHex(), glow.getHex()),
+        cover = art.mesh("lens" + i, mat),
+        spark = halo(glow.getHex(), size),
+        core = halo(
+          glow.clone().lerp(new T.Color(0xffffff), 0.55).getHex(),
+          size * 0.36,
+        );
+      spark.position.set(...at);
+      core.position.set(at[0], at[1], at[2] + 0.02);
+      if (cover) g.add(cover);
+      g.add(core, spark);
+      return (level: number) => {
+        const k = Math.min(1, level),
+          hot = T.MathUtils.clamp((level - 1.2) / 2, 0, 1);
+        mat.emissiveIntensity = k * (1.5 + hot);
+        core.material.opacity = k * 0.55;
+        spark.material.opacity = k * (0.5 + hot * 0.3);
+      };
+    });
+    if (glass) g.add(glass);
+    return {
+      ...spec,
+      g,
+      light: (levels) => lights.forEach((show, i) => show(levels[i] ?? 0)),
+    };
+  }
+  const gadgets = new Map<Kind, Model>();
+  const enlist = (name: Kind, model: Model) => {
+    gadgets.set(name, model);
+    scene.add(model.g);
+  };
+  enlist("robot", robot());
+  enlist("radio", radio());
+  enlist("practice", indicator());
+  enlist("pair", pair());
+  const flatOn = (name: Kind) => name === "practice" || name === "pair";
+  const arriving = new Set<Kind>(),
+    arrived: Piece[] = [];
+  let retry = 0;
+  /** Fetches a gadget's artwork the first time it's wanted. */
+  function want(name: Kind) {
+    const entry = made[name];
+    if (gadgets.has(name) || arriving.has(name) || !entry) return;
+    if (performance.now() < retry) return;
+    arriving.add(name);
+    onPiece(0);
+    let failed = false;
+    piece(name, (share) => !disposed && onPiece(share))
+      .then((art) => {
+        if (disposed) return art.dispose();
+        arrived.push(art);
+        enlist(name, crafted(name, entry, art));
+      })
+      .catch(() => {
+        failed = true;
+        retry = performance.now() + 4000;
+      })
+      .finally(() => {
+        arriving.delete(name);
+        if (disposed) return;
+        if (!arriving.size || failed) onPiece(undefined, failed);
+        if (view) {
+          sync();
+          wake();
+        }
+      });
+  }
   const under = new Map<string, T.Mesh>();
   const shadowOf = (id: string) => {
     let m = under.get(id);
@@ -284,8 +425,6 @@ export function stage(assets: Assets, onSettle: () => void) {
     }
     return m;
   };
-  for (const g of Object.values(gadgets)) scene.add(g.g);
-
   const meter = new T.Group(),
     knob = prop("knob");
   knob.position.set(0, 1.12, 0.62);
@@ -311,14 +450,45 @@ export function stage(assets: Assets, onSettle: () => void) {
   const board = new T.Group();
   board.rotation.x = flat;
   const pieces = new T.Group();
-  board.add(breadboard(), pieces);
-  for (const id of ["+", "anode", "cathode", "-"]) {
-    const t = prop("terminal");
-    t.rotation.x = Math.PI / 2;
-    t.scale.setScalar(6.3);
-    t.position.set(points[id].x, -points[id].y, -2.2);
-    t.userData.id = id;
-    board.add(t);
+  board.add(pieces);
+  const slabs = new Map<boolean, T.Group>(),
+    seated = new T.Group(),
+    posts = new T.Group();
+  board.add(seated, posts);
+  let dressed: Kind | "" = "";
+  /** Fits the board out for one gadget: its rails, its chips and its terminals. */
+  function dress(k: Kind) {
+    if (k === dressed) return;
+    dressed = k;
+    const rails = railed(k);
+    if (!slabs.has(rails)) {
+      const slab = breadboard(rails);
+      slabs.set(rails, slab);
+      board.add(slab);
+    }
+    slabs.forEach((slab, key) => (slab.visible = key === rails));
+    for (const g of [...seated.children]) release(g);
+    for (const f of fixtures[k] ?? []) {
+      const legs = f.kind === "chip" ? f.pins : 3;
+      seated.add(
+        fixture(
+          f,
+          Array.from({ length: legs }, (_, i) => points[pinOf(f, i + 1)]),
+        ),
+      );
+    }
+    posts.clear();
+    for (const id of ["+", ...leadsOf[k], "-"]) {
+      const t = prop("terminal");
+      t.rotation.x = Math.PI / 2;
+      t.scale.setScalar(leadsOf[k].length > 2 ? 5.6 : 6.3);
+      t.position.set(points[id].x, -points[id].y, -2.2);
+      t.userData.id = id;
+      posts.add(t);
+    }
+    // Wires to the terminals follow them to their new places.
+    for (const { g } of live.values()) release(g);
+    live.clear();
   }
   const leads = new T.Group(),
     cords = new T.Group();
@@ -447,7 +617,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     onSettle();
   };
   const lean = new T.Vector2();
-  const active = (): Name => kind(view!.job) as Name;
+  const active = () => view!.kind;
   const bench = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 },
     perch = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 };
 
@@ -455,7 +625,10 @@ export function stage(assets: Assets, onSettle: () => void) {
     lampSize = 0;
   const live = new Map<string, { key: string; g: T.Group }>();
   function sync() {
-    const { board: b, course } = view!;
+    const { board: b, course, kind } = view!;
+    want(kind);
+    if (view!.shelf) for (const g of view!.shown) want(g.kind);
+    dress(kind);
     // clipboard
     const n = rects.note;
     const open = n.w > 90;
@@ -480,7 +653,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     );
 
     height.meter = desk + 1.12 * seat(meter, rects.meter, 3.5, 1.12);
-    knob.rotation.y = b.mode === "V" ? -0.72 : 0.72;
+    knob.rotation.y = { V: -0.72, C: 0.72, A: 0 }[b.mode];
     lay("meter", rects.meter);
     height.supply = desk + 0.36 * seat(supply, rects.supply, 1.72, 0.36);
     lay("supply", rects.supply);
@@ -532,12 +705,11 @@ export function stage(assets: Assets, onSettle: () => void) {
       lay("board", r, 1.14);
       return s;
     })();
-    const css = (id: string) =>
-      getComputedStyle(
-        document.querySelector(`[data-contact="${CSS.escape(id)}"]`)!,
-      ).display !== "none";
-    for (const o of board.children)
-      if (o.userData.id) o.visible = css(o.userData.id);
+    const css = (id: string) => {
+      const el = document.querySelector(`[data-contact="${CSS.escape(id)}"]`);
+      return !!el && getComputedStyle(el).display !== "none";
+    };
+    for (const o of posts.children) o.visible = css(o.userData.id);
     const removed = new Set(live.keys());
     for (const p of b.parts) {
       const key = JSON.stringify(p);
@@ -555,20 +727,17 @@ export function stage(assets: Assets, onSettle: () => void) {
     }
 
     // gadget on the bench
-    const g = gadgets[active()];
+    const g = gadgets.get(kind);
     const r = rects.gadget;
-    {
+    if (g) {
       const a = (r.w * unit()) / g.wide,
         s = a / (1 + (a * g.deep) / eye);
       const probe = new T.Object3D();
       at(probe, r.x + r.w / 2, r.y + r.h / 2, desk + g.deep * s);
       bench.p.copy(probe.position);
-      if (active() === "practice") bench.p.y = desk;
+      if (flatOn(kind)) bench.p.y = desk;
       else bench.p.z += g.mid * s;
-      bench.q.setFromAxisAngle(
-        new T.Vector3(1, 0, 0),
-        active() === "practice" ? 0 : flat,
-      );
+      bench.q.setFromAxisAngle(new T.Vector3(1, 0, 0), flatOn(kind) ? 0 : flat);
       bench.s = s;
     }
     lay(
@@ -588,7 +757,8 @@ export function stage(assets: Assets, onSettle: () => void) {
       b.black,
       b.parts,
       w,
-      active(),
+      kind,
+      !!g,
       h,
     ]);
     if (key !== wired) {
@@ -600,13 +770,9 @@ export function stage(assets: Assets, onSettle: () => void) {
           board.position,
         );
       };
-      if (r.w && rects.board.w)
-        for (const [id, side] of [
-          ["anode", -1],
-          ["cathode", 1],
-        ] as const) {
-          const [x, y, z] = g.tail;
-          const start = new T.Vector3(side * x, y, z)
+      if (g && r.w && rects.board.w)
+        for (const id of leadsOf[kind]) {
+          const start = new T.Vector3(...g.tail[id])
             .multiplyScalar(bench.s)
             .applyQuaternion(bench.q)
             .add(bench.p);
@@ -619,7 +785,8 @@ export function stage(assets: Assets, onSettle: () => void) {
           );
           // Bridge over the robot's boots before descending to the terminals.
           const overBoot = end.clone().sub(bend);
-          if (active() === "robot") overBoot.y = start.y + 0.25 * bench.s;
+          if (!flatOn(kind) && kind !== "radio")
+            overBoot.y = start.y + 0.25 * bench.s;
           const c = cable(
             new T.CubicBezierCurve3(
               start,
@@ -628,7 +795,11 @@ export function stage(assets: Assets, onSettle: () => void) {
               end,
             ),
             0.6 * scale,
-            side < 0 ? 0xe03a22 : 0x1c1b1d,
+            id === "anode"
+              ? 0xe03a22
+              : id === "cathode"
+                ? 0x1c1b1d
+                : leadColor(id),
           );
           leads.add(c);
         }
@@ -836,7 +1007,13 @@ export function stage(assets: Assets, onSettle: () => void) {
         `matrix3d(${f(X2[0])},${f(Y2[0])},0,${f(W2[0])},${f(X2[1])},${f(Y2[1])},0,${f(W2[1])},0,0,1,0,${f(X2[2])},${f(Y2[2])},0,1)`;
     }
   }
-  const spot = { robot: spec.shelf.robot, radio: spec.shelf.radio };
+  /** Where a page's gadgets stand along the shelf, clear of the sign. */
+  const spots = (n: number) =>
+    n < 3
+      ? [spec.shelf.robot, spec.shelf.radio]
+      : Array.from({ length: n }, (_, i) =>
+          T.MathUtils.lerp(-0.7, 6.9, i / (n - 1)),
+        );
   // Leave the tickets clear of the top of the bulb in the seated view.
   function lampPose() {
     if (!lesson.visible) return;
@@ -857,27 +1034,29 @@ export function stage(assets: Assets, onSettle: () => void) {
     }
   }
   function gadgetPoses() {
-    const { ma, done } = view!;
-    const now = active();
-    for (const name of ["robot", "radio", "practice"] as const) {
-      const g = gadgets[name];
-      const shadow = shadowOf("shelf-" + name);
-      if (name === "practice") {
-        g.g.visible = now === name && rects.gadget.w > 0;
+    const { levels, shown } = view!;
+    const now = active(),
+      where = spots(shown.length);
+    for (const [name, g] of gadgets) {
+      const shadow = shadowOf("shelf-" + name),
+        index = shown.findIndex((v) => v.kind === name),
+        working = now === name && rects.gadget.w > 0;
+      if (flatOn(name) || index < 0) {
+        // A lesson's own holders stay on the mat, and so does a repair from another chapter.
+        g.g.visible = working && (flatOn(name) || t < 0.5);
         g.g.position.copy(bench.p);
         g.g.quaternion.copy(bench.q);
         g.g.scale.setScalar(bench.s);
-        if (g.g.visible) g.light(ma);
+        if (g.g.visible) g.light(levels);
         shadow.visible = false;
         continue;
       }
-      perch.p.set(spot[name], shelfY, shelfZ - 0.25);
+      perch.p.set(where[index], shelfY, shelfZ - 0.25);
       perch.q.setFromAxisAngle(
         new T.Vector3(0, 1, 0),
-        name === "robot" ? 0.06 : -0.14,
+        name === "robot" ? 0.06 : 0.02 - where[index] * 0.03,
       );
       perch.s = g.shelf;
-      const working = now === name && rects.gadget.w > 0;
       // The piece being repaired travels between the shelf and the mat with the camera.
       const k = working ? ease(T.MathUtils.clamp((t - 0.12) / 0.8, 0, 1)) : 1;
       g.g.visible = working || t > 0;
@@ -885,18 +1064,15 @@ export function stage(assets: Assets, onSettle: () => void) {
       g.g.position.y += Math.sin(k * Math.PI) * 2.4;
       g.g.quaternion.slerpQuaternions(bench.q, perch.q, k);
       g.g.scale.setScalar(T.MathUtils.lerp(bench.s, perch.s, k));
-      g.light(
-        k < 0.5
-          ? ma
-          : Math.max(done.includes(name) ? 4.4 : 0, working ? ma : 0),
-      );
+      const rested = shown[index].levels;
+      g.light(k < 0.5 || (working && !rested.length) ? levels : rested);
       shadow.visible = k > 0.96;
       shadow.position.set(perch.p.x, shelfY + 0.01, perch.p.z);
       shadow.scale.set(g.wide * g.shelf * 0.95, 1, 2.6);
     }
-    const onMat = t < 0.1 && gadgets[now].g.visible;
+    const onMat = t < 0.1 && !!gadgets.get(now)?.g.visible;
     shadowOf("gadget").visible = onMat;
-    leads.visible = now === "practice" || t <= 0.12;
+    leads.visible = flatOn(now) || t <= 0.12;
   }
   /** Trade sharpness, then moving rain, for a steady response on slower devices. */
   function keepPace(gap: number) {
@@ -995,7 +1171,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     const inside = [
       board,
       leads,
-      gadgets[active()].g,
+      ...[gadgets.get(active())?.g ?? []].flat(),
       shadowOf("board"),
       shadowOf("gadget"),
     ];
@@ -1054,11 +1230,24 @@ export function stage(assets: Assets, onSettle: () => void) {
       wake();
     },
     measure,
-    hooks: () => ({
-      sign: hook(spec.shelf.sign),
-      robot: hook(spec.shelf.robot),
-      radio: hook(spec.shelf.radio),
-    }),
+    /** Where each tag on a page of the shelf hangs. */
+    hooks(items: Kind[]): Record<string, { x: number; y: number }> {
+      const where = spots(items.length);
+      return Object.fromEntries([
+        ["sign", hook(items.length < 3 ? spec.shelf.sign : -4.5)],
+        ...items.map((k, i) => [k, hook(where[i])]),
+      ]);
+    },
+    /** A gadget's place on the bench, in board units, at the scale of the approved renders. */
+    size(k: Kind): [number, number] {
+      const entry = made[k];
+      if (k === "robot") return [18, 19.3];
+      if (k === "radio") return [20, 15];
+      if (k === "pair") return [27.8, 8.6];
+      if (!entry) return [13, 8.6];
+      const scale = Math.min(3.75, (railed(k) ? 12 : 15.5) / entry.high);
+      return [entry.wide * scale, entry.high * scale];
+    },
     glide(toShelf: boolean, jump = false) {
       const next = toShelf ? 1 : 0;
       if (jump || view?.still) {
@@ -1096,6 +1285,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       current.dispose();
       outside.dispose();
       assets.dispose();
+      for (const art of arrived) art.dispose();
       around.dispose();
       seen.depthTexture!.dispose();
       seen.dispose();

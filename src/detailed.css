@@ -177,10 +177,7 @@
   background: #131d19;
   color: #ffe8bc;
 }
-.detailed
-  main:not(.course)
-  #note:is([data-job^="robot"], [data-job^="radio"], [data-job="compare"])
-  h2:after {
+.detailed main:not(.course) #note:not([data-job="practice"]) h2:after {
   content: "";
   display: block;
   height: clamp(84px, 16.5vh, 176px);
@@ -190,11 +187,32 @@
   filter: contrast(1.5) brightness(0.78) saturate(1.5)
     drop-shadow(0 0 0.4px #1f3f7a);
 }
-.detailed #note[data-job^="robot"] {
-  --drawing: var(--robot-ink);
+/* A test sheet needs the room more. */
+.detailed main:not(.course) #note.sheeted h2:after {
+  height: clamp(64px, 10vh, 108px);
 }
-.detailed #note:is([data-job^="radio"], [data-job="compare"]) {
-  --drawing: var(--radio-ink);
+.detailed .quote,
+.detailed .sheet caption {
+  color: #4e4931;
+}
+.detailed .sheet td {
+  border-color: #b8945e80;
+}
+.detailed .chart svg {
+  mix-blend-mode: multiply;
+}
+.detailed .chipName {
+  color: #cfc6b2;
+  transition: opacity 0.25s;
+}
+.detailed main.shop .chipName {
+  opacity: 0;
+}
+.detailed .mode.A {
+  left: 36%;
+}
+.detailed #rack[style*="8"] button {
+  font-size: clamp(12px, 1vw, 16px);
 }
 .detailed .course .step i.on {
   background: #984622;
@@ -295,7 +313,7 @@
   display: none;
 }
 .detailed .terminal {
-  height: 16.4%;
+  height: calc(574% / var(--tall));
   align-items: flex-start;
   padding-top: 0.62em;
   background: none;
@@ -568,7 +586,41 @@
   border-width: 0 1.5px;
   filter: drop-shadow(1px 1px 1px #000);
 }
+.detailed #shelf:is([data-count="3"], [data-count="4"]) article {
+  width: clamp(126px, 11vw, 176px);
+  min-width: 0;
+  padding: 9px 9px 10px;
+}
+.detailed #shelf[data-count="4"] article {
+  width: clamp(118px, 9.4vw, 150px);
+}
+.detailed #shelf:is([data-count="3"], [data-count="4"]) article button {
+  padding: 5px 8px;
+  line-height: 1.15;
+}
 .detailed #shelf article :is(h2, .eyebrow, .stand:empty) {
+  display: none;
+}
+.detailed .finale #shelf:before {
+  inset: 0;
+  background: radial-gradient(ellipse 40% 34% at 53% 40%, #0000 60%, #03050ac7);
+}
+/* The board on the shelf names the shop. Later chapters need naming on the tag. */
+.detailed #shelf[data-count="4"] article[data-hook="sign"] {
+  width: clamp(136px, 10.4vw, 160px);
+}
+.detailed #shelf.chapter[data-count] article > h2 {
+  letter-spacing: 0;
+  display: block;
+  font: 700 clamp(14px, 1.2vw, 18px)/1.1 var(--title);
+  color: inherit;
+}
+.detailed #shelf.chapter article p {
+  font:
+    500 clamp(13px, 1vw, 15px)/1.1 DM,
+    sans-serif;
+}
+.detailed #shelf.chapter article [data-act="lessons"] {
   display: none;
 }
 .detailed #shelf article p {

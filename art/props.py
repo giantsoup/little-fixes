@@ -495,9 +495,88 @@ def preview(names):
     render(OUT / "props.png", int(h * (cols * 6.6) / (rows * 7.8)), h, 64)
 
 
-def bake():
+def bake_atlas(atlas, size, objs, unwrap=None):
+    """Unwrap the objects into one atlas and bake their materials to art/out/<atlas>-*.png."""
     scene.render.bake.margin = 6
     scene.render.bake.use_clear = False
+    for o in bpy.data.objects:
+        o.select_set(o in objs)
+    bpy.context.view_layer.objects.active = objs[0]
+    for o in objs:
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name="UVMap")
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    if unwrap:
+        unwrap(objs)
+        bpy.ops.uv.select_all(action="SELECT")
+    else:
+        bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0025, scale_to_bounds=False)
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(margin=0.003, rotate=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    px = {}
+    for channel in ("color", "rough", "metal", "ao", "normal"):
+        img = bpy.data.images.new(f"{atlas}-{channel}", size, size, float_buffer=False)
+        img.colorspace_settings.name = "sRGB" if channel == "color" else "Non-Color"
+        mats = {s.material for o in objs for s in o.material_slots}
+        undo = []
+        for m in mats:
+            t = m.node_tree
+            node = t.nodes.new("ShaderNodeTexImage")
+            node.image = img
+            t.nodes.active = node
+            out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
+            p = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
+            if channel in ("color", "rough", "metal"):
+                sock = p.inputs[{"color": "Base Color", "rough": "Roughness", "metal": "Metallic"}[channel]]
+                e = t.nodes.new("ShaderNodeEmission")
+                if sock.is_linked:
+                    t.links.new(sock.links[0].from_socket, e.inputs[0])
+                else:
+                    v = sock.default_value
+                    e.inputs[0].default_value = v if channel == "color" else (v, v, v, 1)
+                t.links.new(e.outputs[0], out.inputs[0])
+                undo.append((t, p, out, [node, e]))
+            else:
+                undo.append((t, p, out, [node]))
+        scene.cycles.samples = {"color": 24, "rough": 12, "metal": 12, "ao": 64, "normal": 12}[channel]
+        kind = {"ao": "AO", "normal": "NORMAL"}.get(channel, "EMIT")
+        for o in objs:
+            for x in bpy.data.objects:
+                x.select_set(x == o)
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.bake(type=kind)
+        for t, p, out, extra in undo:
+            t.links.new(p.outputs[0], out.inputs[0])
+            for n in extra:
+                t.nodes.remove(n)
+        a = np.empty(size * size * 4, np.float32)
+        img.pixels.foreach_get(a)
+        px[channel] = a.reshape(size, size, 4)[::-1, :, :3]
+        print("BAKED", atlas, channel, flush=True)
+    from PIL import Image
+
+    def save(name, arr):
+        Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / name)
+
+    save(f"{atlas}-color.png", px["color"])
+    save(f"{atlas}-normal.png", px["normal"])
+    save(f"{atlas}-orm.png", np.stack([px["ao"][..., 0], px["rough"][..., 0], px["metal"][..., 0]], -1))
+
+
+def bare(objs):
+    """Strip what the baked textures replace, ready to export."""
+    for o in objs:
+        o.location = (0, 0, 0)
+        o.data.materials.clear()
+        for a in [a for a in o.data.attributes if not a.is_required and a.name not in ("UVMap", "sharp_face")]:
+            o.data.attributes.remove(a)
+
+
+def bake():
     everything = []
     lane = 0
     for atlas, (size, items) in ATLASES.items():
@@ -505,128 +584,69 @@ def bake():
         for k, f in items.items():
             objs.append(build(k, f, (lane * 40, 0, 0)))
             lane += 1
-        for o in bpy.data.objects:
-            o.select_set(o in objs)
-        bpy.context.view_layer.objects.active = objs[0]
-        for o in objs:
-            while o.data.uv_layers:
-                o.data.uv_layers.remove(o.data.uv_layers[0])
-            o.data.uv_layers.new(name="UVMap")
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0025, scale_to_bounds=False)
-        bpy.ops.uv.select_all(action="SELECT")
-        bpy.ops.uv.average_islands_scale()
-        bpy.ops.uv.pack_islands(margin=0.003, rotate=True)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        px = {}
-        for channel in ("color", "rough", "metal", "ao", "normal"):
-            img = bpy.data.images.new(f"{atlas}-{channel}", size, size, float_buffer=False)
-            img.colorspace_settings.name = "sRGB" if channel == "color" else "Non-Color"
-            mats = {s.material for o in objs for s in o.material_slots}
-            undo = []
-            for m in mats:
-                t = m.node_tree
-                node = t.nodes.new("ShaderNodeTexImage")
-                node.image = img
-                t.nodes.active = node
-                out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
-                p = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
-                if channel in ("color", "rough", "metal"):
-                    sock = p.inputs[{"color": "Base Color", "rough": "Roughness", "metal": "Metallic"}[channel]]
-                    e = t.nodes.new("ShaderNodeEmission")
-                    if sock.is_linked:
-                        t.links.new(sock.links[0].from_socket, e.inputs[0])
-                    else:
-                        v = sock.default_value
-                        e.inputs[0].default_value = v if channel == "color" else (v, v, v, 1)
-                    t.links.new(e.outputs[0], out.inputs[0])
-                    undo.append((t, p, out, [node, e]))
-                else:
-                    undo.append((t, p, out, [node]))
-            scene.cycles.samples = {"color": 24, "rough": 12, "metal": 12, "ao": 64, "normal": 12}[channel]
-            kind = {"ao": "AO", "normal": "NORMAL"}.get(channel, "EMIT")
-            for o in objs:
-                for x in bpy.data.objects:
-                    x.select_set(x == o)
-                bpy.context.view_layer.objects.active = o
-                bpy.ops.object.bake(type=kind)
-            for t, p, out, extra in undo:
-                t.links.new(p.outputs[0], out.inputs[0])
-                for n in extra:
-                    t.nodes.remove(n)
-            a = np.empty(size * size * 4, np.float32)
-            img.pixels.foreach_get(a)
-            px[channel] = a.reshape(size, size, 4)[::-1, :, :3]
-            print("BAKED", atlas, channel, flush=True)
-        from PIL import Image
-
-        def save(name, arr):
-            Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / name)
-
-        save(f"{atlas}-color.png", px["color"])
-        save(f"{atlas}-normal.png", px["normal"])
-        save(f"{atlas}-orm.png", np.stack([px["ao"][..., 0], px["rough"][..., 0], px["metal"][..., 0]], -1))
+        bake_atlas(atlas, size, objs)
         everything += objs
     for k, f in PLAIN.items():
         everything.append(build(k, f, (0, 0, 0)))
-    for o in everything:
-        o.location = (0, 0, 0)
-        o.data.materials.clear()
-        for a in [a for a in o.data.attributes if not a.is_required and a.name not in ("UVMap", "sharp_face")]:
-            o.data.attributes.remove(a)
+    bare(everything)
     print("PROP TRIS", {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in everything})
     bpy.ops.export_scene.gltf(filepath=str(OUT / "props-raw.glb"), export_materials="NONE", export_yup=True, export_apply=True)
 
 
-def ink():
-    """Blueprint-style drawings for the job tickets, traced from the models themselves."""
+def draw(name, wide, mid, high=1200):
+    """Trace whatever stands in the scene into art/out/<name>-ink.png."""
     from PIL import Image, ImageFilter
 
+    cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
+    scene.collection.objects.link(cam)
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = wide
+    cam.location, cam.rotation_euler = (0, -20, mid), (pi / 2, 0, 0)
+    scene.camera = cam
+    g = Graph("trace")
+    n = g.node("NewGeometry", 1)
+    g.t.links.new(g.node("Emission", Color=g.node("VectorMath", 0, props=dict(operation="MULTIPLY_ADD"), i0=n, i1=(0.5, 0.5, 0.5), i2=(0.5, 0.5, 0.5))), g.out.inputs[0])
+    scene.view_settings.view_transform = "Raw"
+    scene.render.film_transparent = True
+    for m in bpy.data.objects:
+        if m.type == "MESH":
+            m.data.materials.clear()
+            m.data.materials.append(g.m)
+    scene.cycles.use_denoising = False
+    render(OUT / "trace.png", 1200, high, 32)
+    im = np.asarray(Image.open(OUT / "trace.png").convert("RGBA"), np.float32) / 255
+    im[..., :3] *= im[..., 3:]
+    gx = np.abs(im - np.roll(im, 2, 1)).sum(-1)
+    gy = np.abs(im - np.roll(im, 2, 0)).sum(-1)
+    line = np.clip((np.hypot(gx, gy) - 0.16) * 1.9, 0, 1)
+    r = np.random.default_rng(1)
+    y, x = np.mgrid[0 : im.shape[0], 0 : im.shape[1]]
+    # Pencil hatching follows the side turned away from the lamp.
+    side = np.clip(im[..., 0] / np.maximum(im[..., 3], 0.01) - 0.52, 0, 0.5) * 2 * (im[..., 3] > 0.5)
+    hatch = (np.sin((x + y) * 0.42 + r.normal(0, 0.5, x.shape)) > 0.35) * side * 0.5
+    grain = 0.72 + 0.28 * r.random(x.shape)
+    a = np.clip(np.maximum(line, hatch) * grain, 0, 1)
+    out = np.zeros((*a.shape, 4), np.uint8)
+    out[..., :3] = (38, 58, 98)
+    out[..., 3] = a * 235
+    Image.fromarray(out).filter(ImageFilter.GaussianBlur(0.7)).resize((600, high // 2), Image.LANCZOS).save(OUT / f"{name}-ink.png")
+
+
+def ink():
+    """Blueprint-style drawings for the job tickets, traced from the models themselves."""
     for name, fn, wide, mid in (("robot", robot, 5.5, 2.62), ("radio", radio, 5.7, 1.95)):
         for o in list(bpy.data.objects):
             bpy.data.objects.remove(o)
         o = build(name, fn, (0, 0, 0))
         if name == "robot":
             build("eye", eye, (0, -1.14, 3.42))
-        cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
-        scene.collection.objects.link(cam)
-        cam.data.type = "ORTHO"
-        cam.data.ortho_scale = wide
-        cam.location, cam.rotation_euler = (0, -20, mid), (pi / 2, 0, 0)
-        scene.camera = cam
-        g = Graph("trace")
-        n = g.node("NewGeometry", 1)
-        g.t.links.new(g.node("Emission", Color=g.node("VectorMath", 0, props=dict(operation="MULTIPLY_ADD"), i0=n, i1=(0.5, 0.5, 0.5), i2=(0.5, 0.5, 0.5))), g.out.inputs[0])
-        scene.view_settings.view_transform = "Raw"
-        scene.render.film_transparent = True
-        for m in bpy.data.objects:
-            if m.type == "MESH":
-                m.data.materials.clear()
-                m.data.materials.append(g.m)
-        scene.cycles.use_denoising = False
-        render(OUT / "trace.png", 1200, 1200 if name == "robot" else 900, 32)
-        im = np.asarray(Image.open(OUT / "trace.png").convert("RGBA"), np.float32) / 255
-        im[..., :3] *= im[..., 3:]
-        gx = np.abs(im - np.roll(im, 2, 1)).sum(-1)
-        gy = np.abs(im - np.roll(im, 2, 0)).sum(-1)
-        line = np.clip((np.hypot(gx, gy) - 0.16) * 1.9, 0, 1)
-        r = np.random.default_rng(1)
-        y, x = np.mgrid[0 : im.shape[0], 0 : im.shape[1]]
-        # Pencil hatching follows the side turned away from the lamp.
-        side = np.clip(im[..., 0] / np.maximum(im[..., 3], 0.01) - 0.52, 0, 0.5) * 2 * (im[..., 3] > 0.5)
-        hatch = (np.sin((x + y) * 0.42 + r.normal(0, 0.5, x.shape)) > 0.35) * side * 0.5
-        grain = 0.72 + 0.28 * r.random(x.shape)
-        a = np.clip(np.maximum(line, hatch) * grain, 0, 1)
-        out = np.zeros((*a.shape, 4), np.uint8)
-        out[..., :3] = (38, 58, 98)
-        out[..., 3] = a * 235
-        Image.fromarray(out).filter(ImageFilter.GaussianBlur(0.7)).resize((600, 600 if name == "robot" else 450), Image.LANCZOS).save(OUT / f"{name}-ink.png")
+        draw(name, wide, mid, 1200 if name == "robot" else 900)
 
 
-if MODE == "ink":
-    ink()
-elif MODE == "preview":
-    preview(sys.argv[2:])
-else:
-    bake()
+if __name__ == "__main__":
+    if MODE == "ink":
+        ink()
+    elif MODE == "preview":
+        preview(sys.argv[2:])
+    else:
+        bake()

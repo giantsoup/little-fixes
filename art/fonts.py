@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-seen = set(map(chr, range(0x20, 0x7F))) | set("‘’“”–—…·×−≈→←↑↓✓°")
+seen = set(map(chr, range(0x20, 0x7F))) | set("‘’“”–—…·×−≈→←↑↓✓°µΩ±÷")
 for f in [ROOT / "index.html", *ROOT.glob("src/**/*.ts"), *ROOT.glob("src/*.css")]:
     text = f.read_text()
     seen |= {c for c in text if ord(c) > 0x7E}

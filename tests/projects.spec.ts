@@ -1,0 +1,382 @@
+import { test, expect, type Page } from "@playwright/test";
+import { board, fresh } from "../src/game";
+import { chapterOf, projects, type Project } from "../src/jobs";
+import { titleOf } from "../src/ticket";
+
+/** Starts from a workshop where everything before `next` is finished. */
+async function arrive(p: Page, next: Project, faults = [0, 4]) {
+  const s = fresh(),
+    i = projects.indexOf(next);
+  s.done = projects.slice(0, i);
+  s.course.completed = Array.from({ length: i + 5 }, (_, n) => n + 1);
+  s.job = "radioLab";
+  s.shelf = true;
+  s.boards.jukebox = board("jukebox", faults);
+  await p.locator('[data-act="settings"]').tap();
+  await p.locator("#file").setInputFiles({
+    name: "save.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(s)),
+  });
+  await p.locator('[data-act="replace"]').tap();
+}
+function bench(p: Page) {
+  const act = (id: string) =>
+    p.locator('[data-act="' + id + '"]:visible').first();
+  const run = async (...steps: string[]) => {
+    for (const id of steps)
+      await (
+        id[0] === "@"
+          ? p.locator('[data-contact="' + id.slice(1) + '"]')
+          : act(id)
+      ).tap();
+  };
+  return {
+    act,
+    run,
+    /** Turns the shelf to a chapter, one page at a time. */
+    turn: async (to: number) => {
+      const at = p.locator("#shelf .pager span");
+      for (;;) {
+        const now = Number((await at.innerText())[0]) - 1;
+        if (now === to) return;
+        await run("page:" + (now < to ? now + 1 : now - 1));
+      }
+    },
+    fit: (bin: string, a: string, z: string) =>
+      run("part:" + bin, "@" + a, "@" + z),
+    move: (from: string, to: string) => run("@" + from, "@" + to),
+    take: (hole: string) => run("@" + hole, "remove"),
+    probe: async (mode: string, red: string, black: string) => {
+      await run(mode);
+      for (const [lead, hole] of [
+        ["red", red],
+        ["black", black],
+      ]) {
+        if (!/active/.test((await act(lead).getAttribute("class")) ?? ""))
+          await run(lead);
+        await run("@" + hole);
+      }
+    },
+    row: (label: string) =>
+      p.locator("#note tr", { hasText: label }).locator(".mark"),
+    note: p.locator("#note"),
+  };
+}
+type Bench = ReturnType<typeof bench>;
+
+/** Each repair as a player does it, by touch, up to the moment it can be stamped. */
+const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
+  {
+    owl: async ({ run, fit, move, take, probe, row, note }) => {
+      await run("guess:Light up", "power", "unplug:amber");
+      await expect(note).toContainText("Amber holds that shared point");
+      await run("unplug:amber", "power");
+      await take("C6");
+      await take("D2");
+      await fit("680", "D2", "D6");
+      await fit("470", "B2", "B11");
+      await run("power");
+      await probe("V", "E2", "E6");
+      await expect(row("Amber eye")).toHaveText("✓");
+      await probe("V", "E2", "E11");
+      await expect(row("Blue eye")).toHaveText("✓");
+      await run("unplug:amber", "unplug:amber", "unplug:blue", "unplug:blue");
+    },
+    lantern: async ({ run, move, take, probe, row, note }) => {
+      await move("A2", "A4");
+      await run("power");
+      await probe("A", "+", "B2");
+      await expect(note).toContainText("19.56 mA");
+      await expect(row("Total from")).toHaveText("✗");
+      await run("power");
+      await take("I2");
+      await run("power");
+      await expect(row("Total from")).toHaveText("✓");
+      await expect(row("Through the lamp")).toHaveText("✓");
+      await run("power");
+      await move("A4", "A2");
+      await run("power");
+    },
+    music: async ({ run, fit, probe, row }) => {
+      await fit("1000", "B2", "B7");
+      await fit("2200", "C7", "C13");
+      await run("power", "unplug:box");
+      await probe("V", "E7", "D16");
+      await run("unplug:box");
+      await expect(row("Box connected")).toHaveText("✓");
+    },
+    torch: async ({ run, fit, take, probe, row, note }) => {
+      await run("power", "knob:reverse=1");
+      await expect(note.page().locator("body")).toContainText(/backwards/i);
+      await run("knob:reverse=0");
+      await take("E11");
+      await fit("diode", "D11", "D16");
+      await take("D2");
+      await fit("470", "D2", "D7");
+      await run("power");
+      await probe("V", "E2", "E7");
+      await expect(row("Batteries the right way")).toHaveText("✓");
+      await run("knob:reverse=1", "knob:reverse=0");
+      await expect(row("Right way again")).toHaveText("✓");
+    },
+    badge: async ({ run, fit, take, row }) => {
+      await run("guess:No", "power", "knob:supply=1", "knob:drift=-1");
+      await expect(row("Brightest")).toHaveText("✗");
+      await run("power");
+      await take("D2");
+      await fit("820", "D2", "D7");
+      await run("power", "knob:supply=1", "knob:drift=-1");
+      await run("knob:supply=-1", "knob:drift=1", "twenty");
+      await expect(row("Badges that work")).toHaveText("✓");
+    },
+    moth: async ({ run, fit, take, probe, row }) => {
+      await take("D2");
+      await fit("10000", "D2", "D7");
+      await run("power");
+      await probe("V", "E7", "D16");
+      await run("knob:light=0", "knob:light=1", "knob:light=2");
+      await expect(row("Dark, blind shut")).toHaveText("✓");
+    },
+    clock: async ({ run, fit, move, probe, row }) => {
+      await move("B5", "B2");
+      await move("A14", "A9");
+      await fit("1000", "D5", "D10");
+      await fit("wire", "D11", "D16");
+      await run("power", "knob:signal=1");
+      await probe("V", "E5", "E10");
+      await expect(row("Chime signal")).toHaveText("✓");
+      await probe("V", "E2", "E9");
+      await expect(row("Lamp takes")).toHaveText("✓");
+      await probe("V", "E9", "E11");
+      await expect(row("Across the")).toHaveText("✓");
+      await run("knob:signal=0");
+    },
+    alarm: async ({ run, fit, act, row }) => {
+      await fit("47000", "C4", "C9");
+      await fit("c100", "D9", "D16");
+      await run("power");
+      for (const n of [1, 2, 3]) {
+        await run("empty", "start");
+        await expect(row("Run " + n)).toHaveText("✓", { timeout: 12000 });
+        await expect(act("start")).toBeEnabled();
+      }
+    },
+    lighthouse: async ({ run, fit, move, take, probe, row }, p) => {
+      await move("A5", "A6");
+      await take("A7");
+      await fit("68000", "A7", "A12");
+      await run("power");
+      await probe("V", "B6", "H6");
+      await expect(row("Pin 8")).toHaveText("✓");
+      await p.waitForTimeout(3600);
+      await run("holdChart");
+      // Put A and B on two rising edges by reading the drawn line, as an eye would.
+      await p.evaluate(() => {
+        const svg = document.querySelector("#chart svg")!,
+          line = svg.querySelector<SVGPathElement>("[data-trace]")!,
+          box = svg.getBoundingClientRect(),
+          view = (svg as SVGSVGElement).viewBox.baseVal,
+          pts = line
+            .getAttribute("d")!
+            .slice(1)
+            .split("L")
+            .map((v) => v.split(/[ ,]/).map(Number)),
+          mid = view.height / 2,
+          rises = pts.flatMap(([x, y], i) =>
+            i && y < mid && pts[i - 1][1] >= mid ? [x] : [],
+          );
+        (window as any).rises = rises.map(
+          (x) => box.left + (x * box.width) / view.width,
+        );
+      });
+      const rises: number[] = await p.evaluate(() => (window as any).rises);
+      for (const [i, name] of ["A", "B"].entries()) {
+        const grip = p.locator(`#chart [data-mark="${name}"]`),
+          at = (await grip.boundingBox())!;
+        await p.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(rises[i], at.y + at.height / 2, { steps: 4 });
+        await p.mouse.up();
+      }
+      await run("useMarks");
+      await expect(row("One flash")).toHaveText("✓");
+    },
+    jar: async ({ run, fit, row }) => {
+      await fit("10000", "J6", "Q9");
+      await run("power");
+      for (const _ of [1, 2])
+        for (const n of [0, 1, 3, 2])
+          await run(
+            "knob:keyA=" + (n & 1),
+            "knob:keyB=" + (n >> 1),
+            "checkKeys",
+          );
+      await expect(row("Both keys")).toHaveText("✓");
+    },
+    doorbell: async ({ run, fit, row }) => {
+      await fit("wire", "G5", "G10");
+      await fit("wire", "G8", "G7");
+      await run("power", "knob:clear=1", "knob:clear=0");
+      await run("knob:bell=1", "knob:bell=0", "knob:bell=1", "knob:bell=0");
+      await run("knob:clear=1", "knob:clear=0");
+      await expect(row("Let go: stays off")).toHaveText("✓");
+    },
+    jukebox: async ({ run, fit, move, note, act }) => {
+      await run("blame:1", "blame:2", "name");
+      await expect(note).toContainText("At least one of those isn’t it");
+      await run("blame:0", "blame:4", "name");
+      await move("H10", "H11");
+      await fit("10000", "J12", "Q9");
+      await run("power", "knob:coin=1", "play");
+      await expect(note).toContainText("Both faults found and fixed");
+    },
+    watch: async ({ run, fit, note }) => {
+      await fit("22000", "P5", "A8");
+      await fit("wire", "sensor", "B8");
+      await fit("wire", "C8", "G1");
+      await fit("wire", "set", "G2");
+      await fit("10000", "J2", "Q5");
+      await fit("wire", "G3", "G4");
+      await fit("wire", "H11", "H5");
+      await fit("1000", "I6", "I13");
+      await fit("wire", "H13", "D15");
+      await fit("wire", "D16", "Q14");
+      await fit("wire", "lampK", "A14");
+      await run("power");
+      for (const c of ["00", "01", "10", "11", "20", "21"])
+        await run("expect:" + c);
+      for (const c of ["00", "01", "10", "11", "20"]) await run("expect:" + c);
+      await run("runTests");
+      await expect(note).toContainText("passed your tests and the hidden ones");
+    },
+  };
+
+test.beforeEach(async ({ page: p }) => {
+  p.on("pageerror", (e) => {
+    throw e;
+  });
+  if (process.env.LF_DETAILED)
+    await p.addInitScript(() => {
+      localStorage.setItem("little-fixes:graphics", "detailed");
+    });
+  await p.goto("./");
+  if (process.env.LF_DETAILED)
+    await expect(p.locator("html")).toHaveClass(/detailed/, { timeout: 15000 });
+  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  const enter = p.locator('[data-act="enter"]:visible');
+  if (await enter.count()) await enter.tap();
+});
+
+for (const k of projects.slice(2))
+  test(`${k}: learn it, repair it, stamp it`, async ({ page: p }) => {
+    test.setTimeout(120000);
+    const b = bench(p),
+      lesson = projects.indexOf(k) + 6;
+    await arrive(p, k);
+    // The shelf offers the lesson, not the job.
+    await b.turn(chapterOf(k));
+    await expect(b.act("job:" + k)).toHaveCount(0);
+    await b.run("lesson:" + lesson);
+    await expect(b.note).toContainText(`Lesson ${lesson} of 20`, {
+      ignoreCase: true,
+    });
+    while (!(await b.note.locator(".quote").count()))
+      await b.run("showLesson", "advance");
+    await expect(b.note).toContainText(titleOf(k));
+    await expect(b.act("stamp")).toHaveCount(0);
+    await repairs[k]!(b, p);
+    await expect(b.note).toContainText("It works!");
+    if (process.env.LF_SHOTS)
+      await p.screenshot({ path: `${process.env.LF_SHOTS}/${k}.png` });
+    await b.run("stamp");
+    await expect(b.act(`job:${k}Lab`)).toBeVisible();
+    if (process.env.LF_SHOTS) {
+      await p.waitForTimeout(1200);
+      await p.screenshot({ path: `${process.env.LF_SHOTS}/${k}-shelf.png` });
+    }
+    await p.reload();
+    await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+    await expect(p.locator("body")).toContainText(titleOf(k));
+  });
+
+test("Detailed fetches a gadget only when it's needed, and a failed download doesn't stop the repair", async ({
+  page: p,
+}) => {
+  test.setTimeout(90000);
+  const asked: string[] = [];
+  let broken = true;
+  p.on("request", (r) => {
+    const name = /detailed\/.*\/(\w+)\.mesh/.exec(r.url())?.[1];
+    if (name) asked.push(name);
+  });
+  await p.addInitScript(() =>
+    localStorage.setItem("little-fixes:graphics", "detailed"),
+  );
+  await p.route(/lantern\.mesh/, async (r) => {
+    if (broken) return r.abort();
+    await new Promise((done) => setTimeout(done, 900));
+    await r.continue();
+  });
+  await p.reload();
+  await expect(p.locator("html")).toHaveClass(/detailed/, { timeout: 15000 });
+  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  expect(asked.sort()).toEqual(["props", "room"]);
+  const { act, run, note, fit, turn } = bench(p);
+  await arrive(p, "torch");
+  await turn(1);
+  // Only the chapter on show is fetched.
+  await expect.poll(() => new Set(asked).size).toBeGreaterThan(2);
+  expect(asked).not.toContain("jukebox");
+  await expect(p.locator("#toast")).toContainText("Part of the artwork");
+  await run("job:lanternLab");
+  await expect(note).toContainText("The thirsty lantern");
+  await fit("wire", "C3", "C4");
+  await expect(act("undo")).toBeVisible();
+  broken = false;
+  await p.waitForTimeout(4100);
+  await run("power");
+  await expect(p.locator("#artLoading progress")).toBeVisible();
+  await expect(p.locator("#artLoading")).toBeHidden({ timeout: 8000 });
+});
+
+test("later chapters stay locked, and the jukebox can be haunted again", async ({
+  page: p,
+}) => {
+  const { act, run, note, turn } = bench(p);
+  await arrive(p, "lantern");
+  await turn(1);
+  await expect(act("lesson:9")).toHaveText(/Learn: Counting current/);
+  await expect(act("lesson:10")).toHaveCount(0);
+  await expect(act("job:lantern")).toHaveCount(0);
+  await turn(4);
+  await expect(p.locator('#shelf [data-act^="job:"]')).toHaveCount(0);
+
+  await arrive(p, "watch");
+  await turn(4);
+  await run("job:jukeboxLab", "again");
+  await expect(note).toContainText("What’s wrong? Pick two.");
+  await expect(act("stamp")).toHaveCount(0);
+});
+
+test("with everything repaired the shop runs together", async ({ page: p }) => {
+  await arrive(p, "watch");
+  const { act, run, turn } = bench(p);
+  await expect(act("finale")).toHaveCount(0);
+  await run("settings");
+  const s = fresh();
+  s.done = [...projects];
+  s.course.completed = Array.from({ length: 20 }, (_, n) => n + 1);
+  s.job = "watchLab";
+  s.shelf = true;
+  await p.locator("#file").setInputFiles({
+    name: "save.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(s)),
+  });
+  await run("replace", "finale");
+  await expect(act("finale")).toHaveText("Lights up");
+  await turn(2);
+  await run("finale");
+  await expect(act("finale")).toHaveText("Run everything");
+});

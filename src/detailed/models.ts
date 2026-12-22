@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { midpoint, points, isHole, wireColor, type XY } from "../game";
 import type { Part } from "../circuit";
+import { bands, fromBin, type Fixture } from "../jobs";
 
 // Board space: 45 × 35 units, contact face at z = 0. Real boards are 8–10 mm thick. Beside the meter this one
 // reads as a full-size 170 mm board, so it takes that board's proportion (about 5%) rather than a mini's 18%.
@@ -92,7 +93,7 @@ function lettering() {
 }
 
 /** Moulded sockets are modelled, so they catch light and stay sharp at full zoom. */
-export function breadboard() {
+export function breadboard(rails: boolean) {
   const group = new T.Group();
   const verts: number[] = [],
     colors: number[] = [];
@@ -116,7 +117,8 @@ export function breadboard() {
     dark = new T.Color(0x060302),
     metal = new T.Color(0x3d2b1a);
   for (const [id, point] of Object.entries(points)) {
-    if (!isHole(id)) continue;
+    const outer = Math.abs(point.y) > 17;
+    if (!isHole(id) || (outer && !rails)) continue;
     const x = point.x,
       y = -point.y;
     const square = (r: number, z: number): Corner[] => [
@@ -128,6 +130,10 @@ export function breadboard() {
     const edge = square(1.27, 0);
     for (const c of edge) {
       if (Math.abs(c[0]) > 21.58) c[0] = Math.sign(x) * 21.9;
+      if (outer) {
+        c[1] = Math.sign(y) * (Math.abs(c[1]) > Math.abs(y) ? 20.4 : 18);
+        continue;
+      }
       if (Math.abs(c[1]) > 15.23) c[1] = Math.sign(y) * 16.9;
       if (Math.abs(c[1]) < 2.55) c[1] = Math.sign(y) * 2.5;
     }
@@ -171,8 +177,17 @@ export function breadboard() {
     group.add(m);
   };
   add(face, plastic);
-  for (const s of [-1, 1]) {
-    const shell = new RoundedBoxGeometry(45, 15.6, boardDepth, 5, 0.6);
+  for (const [high, middle] of [
+    [15.6, 9.7],
+    [15.6, -9.7],
+    ...(rails
+      ? [
+          [3.4, 19.2],
+          [3.4, -19.2],
+        ]
+      : []),
+  ]) {
+    const shell = new RoundedBoxGeometry(45, high, boardDepth, 5, 0.6);
     // Open the flat cap where the sockets sit.
     const p = shell.getAttribute("position"),
       keep: number[] = [];
@@ -180,7 +195,19 @@ export function breadboard() {
       if (![0, 1, 2].every((j) => p.getZ(i + j) > boardDepth / 2 - 1e-4))
         keep.push(i, i + 1, i + 2);
     shell.setIndex(keep);
-    add(shell, body, s * 9.7, -boardDepth / 2);
+    add(shell, body, middle, -boardDepth / 2);
+    if (high < 5) {
+      const line = new T.Mesh(
+        new T.PlaneGeometry(42.6, 0.3),
+        new T.MeshStandardMaterial({
+          color: middle > 0 ? 0xb5261a : 0x24508f,
+          roughness: 0.6,
+        }),
+      );
+      line.position.set(0, middle + Math.sign(middle) * 0.98, 0.02);
+      line.receiveShadow = true;
+      group.add(line);
+    }
   }
   const trench = body.clone();
   trench.color = shade(0.62, 0.5);
@@ -272,11 +299,12 @@ const bodyProfile = (() => {
   p.push(new T.Vector2(0, 3.35));
   return p;
 })();
-const bands: Record<number, number[]> = {
-  330: [0xd9621a, 0xd9621a, 0x5a2a14],
-  680: [0x1c55b4, 0x73767c, 0x5a2a14],
-  1000: [0x5a2a14, 0x171413, 0xb3190e],
-};
+/** Paint looks deeper under lamplight than it does in Simple. */
+const deeper = (c: number) =>
+  [16, 8, 0].reduce(
+    (v, s) => v | (Math.round(((c >> s) & 255) * 0.78) << s),
+    0,
+  );
 /** Ceramic body with colour bands, along X. */
 export function resistor(ohms: number) {
   const g = new T.Group();
@@ -285,7 +313,7 @@ export function resistor(ohms: number) {
     new T.LatheGeometry(bodyProfile, 28).rotateZ(Math.PI / 2),
     gloss(0xd9ae70),
   );
-  [...bands[ohms], 0xb8862f].forEach((c, i) => {
+  [...bands(ohms).map(deeper), 0xb8862f].forEach((c, i) => {
     const x = [-2.25, -0.75, 0.35, 2.25][i],
       r = (i === 0 || i === 3 ? 1.42 : 1.12) + 0.025;
     solid(
@@ -295,6 +323,132 @@ export function resistor(ohms: number) {
       x,
     );
   });
+  return g;
+}
+/** A glass-sleeved black diode. The stripe faces +X, the way current leaves. */
+function diode() {
+  const g = new T.Group();
+  const tube = (r: number, w: number, c: number, x = 0) =>
+    solid(
+      g,
+      new T.CylinderGeometry(r, r, w, 28).rotateZ(Math.PI / 2),
+      gloss(c),
+      x,
+    );
+  tube(1.12, 5, 0x141516);
+  tube(1.15, 0.75, 0xd8d5cc, 1.55);
+  return g;
+}
+/** An upright capacitor, standing on the board with its pale stripe toward 0 V. */
+function can(uf: number) {
+  const g = new T.Group(),
+    r = uf > 100 ? 2.15 : uf > 10 ? 1.9 : 1.6,
+    tall = uf > 100 ? 7.6 : uf > 10 ? 6.4 : 5;
+  const sleeve = gloss(0x1b3f6b);
+  solid(
+    g,
+    new T.CylinderGeometry(r, r, tall, 36).rotateX(Math.PI / 2),
+    sleeve,
+    0,
+    0,
+    tall / 2,
+  );
+  solid(
+    g,
+    new T.CylinderGeometry(r * 0.88, r, 0.3, 36).rotateX(Math.PI / 2),
+    sleeve,
+    0,
+    0,
+    tall + 0.15,
+  );
+  solid(
+    g,
+    new T.CylinderGeometry(r * 0.84, r * 0.84, 0.06, 36).rotateX(Math.PI / 2),
+    steel(),
+    0,
+    0,
+    tall + 0.32,
+  );
+  for (const turn of [0.6, 0.6 + Math.PI / 2])
+    solid(
+      g,
+      new T.BoxGeometry(r * 1.4, 0.1, 0.05).rotateZ(turn),
+      boot(),
+      0,
+      0,
+      tall + 0.34,
+    );
+  solid(
+    g,
+    new T.CylinderGeometry(
+      r + 0.02,
+      r + 0.02,
+      tall * 0.96,
+      12,
+      1,
+      true,
+      Math.PI / 2 - 0.35,
+      0.7,
+    ).rotateX(Math.PI / 2),
+    gloss(0xc3cdd3),
+    0,
+    0,
+    tall / 2,
+  );
+  return g;
+}
+/** Chips and transistors that are already seated. */
+export function fixture(f: Fixture, holes: XY[]) {
+  const g = new T.Group();
+  for (const { x, y } of holes)
+    solid(g, new T.BoxGeometry(0.62, 0.42, 3), steel(), x, -y, 0.1);
+  const first = holes[0],
+    last = holes[f.kind === "chip" ? f.pins / 2 - 1 : 2],
+    middle = (first.x + last.x) / 2;
+  if (f.kind === "chip") {
+    const wide = last.x - first.x + 2.3;
+    for (const { x, y } of holes)
+      solid(g, new T.BoxGeometry(0.9, 1, 0.24), steel(), x, -y * 0.92, 1.55);
+    solid(
+      g,
+      new RoundedBoxGeometry(wide, 6.4, 2, 3, 0.22),
+      boot(),
+      middle,
+      0,
+      1.55,
+    );
+    solid(
+      g,
+      // A half circle cut into the pin 1 end.
+      new T.CylinderGeometry(0.8, 0.8, 0.06, 24, 1, false, 0, Math.PI).rotateX(
+        Math.PI / 2,
+      ),
+      gloss(0x070707),
+      first.x - 1.12,
+      0,
+      2.55,
+    );
+    solid(
+      g,
+      new T.CylinderGeometry(0.3, 0.3, 0.06, 16).rotateX(Math.PI / 2),
+      gloss(0x9a958a),
+      first.x,
+      -2.35,
+      2.56,
+    );
+  } else {
+    // A TO-92 case: round behind, flat in front.
+    const shape = new T.Shape();
+    shape.absarc(0, 0, 3.1, -0.42, Math.PI + 0.42, false);
+    const geo = new T.ExtrudeGeometry(shape, {
+      depth: 3.6,
+      bevelSize: 0.12,
+      bevelThickness: 0.12,
+      bevelSegments: 2,
+      curveSegments: 24,
+    });
+    solid(g, geo, boot(), middle, -holes[1].y - 0.4, 1.3);
+  }
   return g;
 }
 /** The jack and grip both have straight strain reliefs. Cubics preserve their
@@ -390,12 +544,39 @@ export function part(p: Part) {
   const a = landing(p.a),
     b = landing(p.b),
     m = midpoint(p);
-  if (p.kind === "resistor") {
+  if (p.kind === "cap") {
+    const body = can(p.uf!);
+    // Turn the stripe toward the second leg.
+    body.rotation.z = Math.atan2(a.y - b.y, b.x - a.x);
+    body.position.set(m.x, -m.y, 1.5);
+    g.add(body);
+    for (const q of [a, b])
+      solid(
+        g,
+        new T.TubeGeometry(
+          new T.CatmullRomCurve3([
+            new T.Vector3(q.x, -q.y, -1.2),
+            new T.Vector3(q.x, -q.y, 0.6),
+            new T.Vector3(
+              m.x + (q.x - m.x) * 0.3,
+              -(m.y + (q.y - m.y) * 0.3),
+              1.6,
+            ),
+          ]),
+          16,
+          0.2,
+          8,
+        ),
+        steel(),
+      );
+    return g;
+  }
+  if (p.kind !== "wire") {
     const angle = Math.atan2(a.y - b.y, b.x - a.x),
       z = 2.5,
       dx = Math.cos(angle),
       dy = Math.sin(angle);
-    const body = resistor(p.ohms!);
+    const body = p.kind === "diode" ? diode() : resistor(p.ohms!);
     body.position.set(m.x, -m.y, z);
     body.rotation.z = angle;
     g.add(body);
@@ -446,9 +627,19 @@ export function part(p: Part) {
   return g;
 }
 /** Parts resting in a bin, in the bin's own 1.5 × 1.5 footprint. */
-export function stock(kind: string) {
-  const g = new T.Group();
-  if (kind === "wire") {
+export function stock(bin: string) {
+  const g = new T.Group(),
+    { kind, ohms, uf } = { ohms: 0, uf: 0, ...fromBin(bin) };
+  if (kind === "cap") {
+    for (const i of [-1, 1]) {
+      const c = can(uf);
+      c.scale.setScalar(0.095);
+      c.rotation.set(-Math.PI / 2, 0, 0);
+      c.rotation.x = 0.12;
+      c.position.set(i * 0.28, 0.2, -0.5 + (i > 0 ? 0.06 : 0));
+      g.add(c);
+    }
+  } else if (kind === "wire") {
     [0xc3200f, 0x1f78b8, 0xe0a51d].forEach((c, i) => {
       const r = 0.52 - i * 0.13,
         pts = Array.from({ length: 9 }, (_, k) => {
@@ -472,7 +663,7 @@ export function stock(kind: string) {
     });
   } else
     for (let i = 0; i < 3; i++) {
-      const r = resistor(Number(kind));
+      const r = kind === "diode" ? diode() : resistor(ohms);
       r.rotation.x = -Math.PI / 2;
       r.scale.setScalar(0.098);
       r.position.set((i - 1) * 0.02, 0.21, -0.46 + i * 0.29);

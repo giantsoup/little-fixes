@@ -2,7 +2,17 @@
 
 [Open the workshop](https://giantsoup.github.io/little-fixes/)
 
-Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons introduce a closed loop, breadboard strips, continuity, a robot repair, voltage, LED polarity and resistance, and reading a schematic. Then build a radio indicator from its schematic. Stamp a working ticket to unlock a sandbox copy. The radio shelf also has an experiment about current and voltage.
+Fifteen repairs and twenty short lessons, from a robot with one loose wire to a harbor alarm built from a written spec. The first seven lessons cover loops, breadboard strips, continuity, voltage, LEDs, resistance and schematics. After that, each new repair asks for one lesson first:
+
+| Chapter                | Repairs                                       | New ideas                                |
+| ---------------------- | --------------------------------------------- | ---------------------------------------- |
+| First repairs          | Robot, radio                                  | Loops, resistors, schematics             |
+| 1 · Measure everything | Owl, lantern, music box                       | Branches, measuring current, dividers    |
+| 2 · Expect the worst   | Torch, badges, moth, clock                    | Diodes, tolerance, sensors, transistors  |
+| 3 · Time and logic     | Alarm clock, lighthouse, cookie jar, doorbell | Capacitors, the 555 timer, gates, memory |
+| 4 · On your own        | Jukebox, night watch                          | Fault-finding, designing from a spec     |
+
+From the owl on, a ticket carries a test sheet. Readings write themselves in as you take them, and the ticket can be stamped once every line passes. A stamp unlocks a sandbox copy. The jukebox hides two faults that change each time you play it.
 
 ## Rain on the Glass playtest
 
@@ -33,6 +43,7 @@ Use landscape orientation on a tablet. A laptop mouse works too.
 - Choose a jumper or resistor and tap two contacts. For a jumper you can also drag between contacts. The four labeled terminals above the board are connection points.
 - Tap a plug to move that end or return the part to its bin. Drag the middle of a jumper to route it. Power must be off to edit.
 - Select a probe and tap a contact. Outside lessons the other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
+- For current, lift one end of a lead and bridge the gap with the probes on mA. Putting the meter straight across the supply blows its virtual fuse.
 - Pinch with two fingers to zoom and pan. The fit button restores the full board. Open the book in the toolbar for help.
 
 ## Take it offline
@@ -47,25 +58,32 @@ Use Node 24 or newer. Install with `npm ci`. Run `npm run dev` for the workbench
 
 For the full local suite install browsers with `npx playwright install chromium webkit` and run `npm run check`. The browser tests start a local production preview. Set `LF_URL` to a deployed project URL with its trailing slash to run the same tests on a release. Two multi-touch tests use Chromium's native touch injection. Test on a physical iPad as well.
 
-Run the core gameplay flows in Detailed with `LF_DETAILED=1 npx playwright test tests/workshop.spec.ts tests/lessons.spec.ts -g "all seven lessons|practice, repair|two-finger|finger drag"` after a production build. The dedicated graphics tests also check save isolation, switching, fallback and offline artwork.
+Run the core gameplay flows in Detailed with `LF_DETAILED=1 npx playwright test tests/workshop.spec.ts tests/lessons.spec.ts tests/projects.spec.ts -g "all seven lessons|practice, repair|two-finger|finger drag|learn it"` after a production build. The dedicated graphics tests also check save isolation, switching, fallback and offline artwork.
 
 GitHub Actions runs the circuit tests and TypeScript build before publishing the static output to Pages. Game content and circuit logic run locally. The optional offline download verifies a versioned file inventory before activating an update.
 
 ## Model scope
 
-The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfabs.com/mini-bread-board-4-5x3-5cm.html) with [2.54 mm pitch and a 7.62 mm center span](https://www.nznelectronics.co.nz/apps/nzn/doc/solderless-breadboard-170-point/46276424138848#page=1). Each column contains two separate groups of five. There are no power rails on this board. The meter uses a [167 × 84 × 46 mm reference envelope](https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-117). The board, meter and gadgets have separate viewing scales to keep the holes and controls usable with fingers.
+The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfabs.com/mini-bread-board-4-5x3-5cm.html) with [2.54 mm pitch and a 7.62 mm center span](https://www.nznelectronics.co.nz/apps/nzn/doc/solderless-breadboard-170-point/46276424138848#page=1). Each column contains two separate groups of five. Projects 11 to 15 add a + rail along the top and a 0 V rail along the bottom, each joined from end to end. It keeps 17 columns so the holes stay large enough for a finger. A real board of this kind has more. The meter uses a [167 × 84 × 46 mm reference envelope](https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-117). The board, meter and gadgets have separate viewing scales to keep the holes and controls usable with fingers.
 
-The simulator uses ideal wires, a fixed 5 V supply, resistors and one simplified LED with a 2 V forward drop. It models continuity as a direct connection and trips on a short or overload. The game is an educational DC model. Component tolerances, temperature and the gadgets’ internal electronics are outside this release.
+The simulator (`src/circuit.ts`) solves the whole circuit at every step. It uses ideal wires, and simple models for everything else:
+
+- LEDs drop 2 V (blue 3 V), diodes 0.7 V, and neither changes with temperature.
+- A transistor multiplies its base current by 50 and keeps 0.2 V when fully on.
+- Capacitors have exactly their marked value. The 555 runs from its textbook thresholds.
+- Gates read under 1.5 V as no and over 3.5 V as yes. Anything between, or an input connected to nothing, is undecided and drifts.
+
+`src/jobs.ts` holds each project's board, parts and hidden devices. `src/bench.ts` holds its test sheet and the checks behind the stamp. `src/advanced.ts` holds Lessons 8 to 20.
 
 ## Detailed artwork
 
-The Detailed workshop is a modelled room. `art/` holds the Blender scripts that build it; the results are in `public/detailed` (about 1.1 MB plus 0.9 MB of music, downloaded only when Detailed is on). The room is path traced from the bench and the chair, then projected back onto its own geometry, so the camera can travel between them. The robot, radio, meter and parts are lit live. Once the camera settles the scene is a still picture. Only the rain (`pane.ts`) or the current in the first lesson (`sparks.ts`) keeps moving, so an idle iPad does almost no work.
+The Detailed workshop is a modelled room. `art/` holds the Blender scripts that build it; the results are in `public/detailed` (downloaded only when Detailed is on). The room, the tools and the first two gadgets come together. Each later gadget is fetched the first time it’s needed, with the same loading bar. The room is path traced from the bench and the chair, then projected back onto its own geometry, so the camera can travel between them. The robot, radio, meter and parts are lit live. Once the camera settles the scene is a still picture. Only the rain (`pane.ts`) or the current in the first lesson (`sparks.ts`) keeps moving, so an idle iPad does almost no work.
 
 To rebuild it, create a Python 3.13 environment in `art/.venv` with `bpy`, `pillow` and `numpy`, then run these from `art/`:
 
 1. `python fetch.py` downloads the source scans.
 2. `python room.py plates` renders the room. `python room.py preview shop` is a quick check.
-3. `python props.py bake` and `python props.py ink` make the props and ticket drawings.
+3. `python props.py bake` and `python props.py ink` make the props and ticket drawings. `cast.py` does the same for the thirteen later gadgets.
 4. `python pack.py` compresses everything into `public/detailed`. It runs `mesh.mjs` to simplify the models. Set `ERROR` lower to keep more of their shape.
 5. With a preview server running, `node art/title.mjs` from the project root photographs the title screen and packs it.
 

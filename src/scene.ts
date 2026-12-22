@@ -2,12 +2,14 @@ import {
   points,
   isHole,
   midpoint,
-  kind,
   wireColor,
+  boardTall,
+  rail,
   type Board,
-  type Job,
 } from "./game";
+import type { Kind } from "./cast";
 import { gadget } from "./gadgets";
+import { bands, fixtures, pin, railed } from "./jobs";
 import { type Part } from "./circuit";
 import { box, curve, disc, paint, tube, type Shape } from "./solids";
 
@@ -36,10 +38,22 @@ export function model() {
     },
   };
 }
-function breadboard() {
-  const { out, add } = model();
-  add(box(45, 35, 7.8, 0.72), 0x939c98, 0, 0.27, -4.6);
-  add(box(44.6, 33, 2, 0.4), 0xb3b8b3, 0, 0, -2.7);
+function breadboard(rails: boolean) {
+  const { out, add } = model(),
+    tall = rails ? boardTall("watch") : boardTall("practice");
+  add(box(45, tall, 7.8, 0.72), 0x939c98, 0, 0.27, -4.6);
+  add(box(44.6, tall - 2, 2, 0.4), 0xb3b8b3, 0, 0, -2.7);
+  if (rails)
+    for (const k of [-1, 1]) {
+      add(box(45, 3.2, 3, 0.4), 0xfdfbf2, 0, k * 19.3, -1.5);
+      add(
+        box(42.4, 0.34, 0.2, 0.05),
+        k < 0 ? 0xd9452f : 0x2f5f9e,
+        0,
+        k * 20.25,
+        0.02,
+      );
+    }
   for (const k of [-1, 1]) {
     add(box(45, 15.26, 3, 0.58), 0xfdfbf2, 0, k * 9.87, -1.5);
     add(box(44.7, 0.8, 1, 0.2), 0xd2d4c9, 0, k * 1.9, -0.97);
@@ -47,7 +61,7 @@ function breadboard() {
   return out;
 }
 /** The socket rings are flat colour, and only their faces can be seen. */
-function sockets() {
+function sockets(rails: boolean) {
   const { out, add } = model();
   for (const [s, z, color] of [
     [1.61, 0.05, 0xc3c6bf],
@@ -64,7 +78,39 @@ function sockets() {
       [-h, h],
     ].flatMap(([x, y]) => [x, y, 0, 0, 0, 1]);
     for (const [id, p] of Object.entries(points))
-      if (isHole(id)) add(face, color, p.x, p.y, z);
+      if (isHole(id) && (rails || Math.abs(p.y) < rail))
+        add(face, color, p.x, p.y, z);
+  }
+  return out;
+}
+/** Chips and transistors that are already in the board. */
+function seats(k: Kind) {
+  const { out, add } = model();
+  for (const f of fixtures[k] ?? []) {
+    const legs = f.kind === "chip" ? f.pins : 3;
+    for (let n = 1; n <= legs; n++) {
+      const { x, y } = points[pin(f, n)];
+      add(box(0.9, 1.5, 0.8, 0.15), 0xb9c1c2, x, y, 0.7);
+    }
+    if (f.kind === "chip") {
+      const a = points[pin(f, 1)],
+        z = points[pin(f, f.pins / 2)],
+        x = (a.x + z.x) / 2;
+      add(box(z.x - a.x + 2.2, 6.5, 2.6, 0.3), 0x263036, x, 0, 1.5);
+      // A half circle cut into the pin 1 end.
+      const cut = Array.from({ length: 12 }, (_, i) =>
+        [null, i, i + 1].flatMap((n) => {
+          const turn = ((n ?? 0) / 12 - 0.5) * Math.PI,
+            r = n === null ? 0 : 0.95;
+          return [r * Math.cos(turn), r * Math.sin(turn), 0, 0, 0, 1];
+        }),
+      ).flat();
+      add(cut, 0x0b1012, a.x - 1.1, 0, 2.9);
+      add(disc(0.36, 0.2, 16), 0x9fb0b0, a.x, 2.3, 2.85);
+    } else {
+      const { x, y } = points[f.holes[1]];
+      add(box(6.4, 3.1, 3.4, 0.9), 0x263036, x, y, 2.6);
+    }
   }
   return out;
 }
@@ -73,7 +119,7 @@ function part(p: Part) {
   const a = points[p.a],
     b = points[p.b],
     m = midpoint(p),
-    r = p.kind === "resistor";
+    r = p.kind !== "wire";
   const color = r ? 0x82888d : wireColor(p);
   add(
     tube(
@@ -98,15 +144,22 @@ function part(p: Part) {
       3.2,
       angle,
     );
+  if (p.kind === "diode") {
+    band(0, 4.6, 0x20282c, 1.12);
+    band(1.5, 0.7, 0xdfe5e4, 1.17);
+    return out;
+  }
+  if (p.kind === "cap") {
+    // Seen from above, a capacitor is a can with a pale stripe down its 0 V side.
+    add(disc(1.95, 5, 40), 0x25507c, m.x, m.y, 4);
+    add(disc(1.5, 0.3, 40), 0xc9d2d4, m.x, m.y, 6.6);
+    for (const turn of [0, Math.PI / 2])
+      add(box(2, 0.16, 0.1, 0.03), 0x87969a, m.x, m.y, 6.82, turn + 0.6);
+    return out;
+  }
   band(0, 6.3, 0xeac990, 1.06);
   for (const i of [-1, 1]) band(i * 2.43, 1.43, 0xe5bd83, 1.2);
-  const colors =
-    p.ohms === 680
-      ? [0x1257be, 0x717989, 0x733924]
-      : p.ohms === 330
-        ? [0xf47720, 0xf47720, 0x733924]
-        : [0x733924, 0x242124, 0xd02514];
-  [...colors, 0xb5892b].forEach((c, i) =>
+  [...bands(p.ohms!), 0xb5892b].forEach((c, i) =>
     band(
       [-2.32, -1.13, 0.1, 2.19][i],
       0.55,
@@ -116,7 +169,7 @@ function part(p: Part) {
   );
   return out;
 }
-function meter(volts: boolean) {
+function meter(mode: Board["mode"]) {
   const { out, add } = model();
   add(box(84, 167, 40, 6), 0xde9226, 0, 1, 20);
   add(box(84, 165, 12, 6), 0xffc541, 0, 0, 39);
@@ -129,7 +182,7 @@ function meter(volts: boolean) {
     add(disc(8, 4, 40), i === 1 ? 0xe94b37 : 0x161a1d, i * 19, 62, 48);
     add(disc(5, 3, 40), 0x161c1e, i * 19, 62, 51);
   }
-  const a = volts ? -0.63 : 0.63;
+  const a = { V: -0.63, C: 0.63, A: 0 }[mode];
   add(box(10, 39, 5, 2), 0x647276, 0, 15, 54, a);
   add(
     box(4, 7, 2, 0.6),
@@ -190,7 +243,8 @@ export function scene(canvas: HTMLCanvasElement) {
     lit = at("lit"),
     glow = at("glow");
   gl.enable(gl.DEPTH_TEST);
-  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
+  // The page shows through wherever a glow reaches past its gadget.
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
   attributes.forEach((_, i) => gl.enableVertexAttribArray(i));
 
   function upload(data: number[]) {
@@ -209,25 +263,32 @@ export function scene(canvas: HTMLCanvasElement) {
     gl.uniform4fv(glow, color);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
-  const board = upload(breadboard()),
-    holes = upload(sockets()),
-    volts = upload(meter(true)),
-    ohms = upload(meter(false));
-  const gadgets = new Map(
-    (["practice", "radio", "robot"] as const).map((id) => {
-      const g = gadget(id);
-      return [
-        id as string,
-        {
-          shell: upload(g.shell),
-          lens: upload(g.lens),
-          halo: upload(g.halo),
-          light: g.light,
-          units: g.units,
-        },
-      ];
-    }),
-  );
+  /** Builds a mesh the first time it's needed. */
+  const once = <K, V>(make: (key: K) => V) => {
+    const made = new Map<K, V>();
+    return (key: K) => {
+      if (!made.has(key)) made.set(key, make(key));
+      return made.get(key)!;
+    };
+  };
+  const boards = once((rails: boolean) => ({
+      top: upload(breadboard(rails)),
+      holes: upload(sockets(rails)),
+    })),
+    seated = once((k: Kind) => fixtures[k] && upload(seats(k))),
+    meters = once((mode: Board["mode"]) => upload(meter(mode))),
+    gadgets = once((k: Kind) => {
+      const { units, shell, lights } = gadget(k);
+      return {
+        units,
+        shell: upload(shell),
+        lights: lights.map(({ lens, halo, glow }) => ({
+          lens: upload(lens),
+          halo: upload(halo),
+          glow,
+        })),
+      };
+    });
   const pieces = new Map<string, { key: string; mesh: Mesh }>();
   let w = 0,
     h = 0;
@@ -242,20 +303,29 @@ export function scene(canvas: HTMLCanvasElement) {
     );
     return r.width > 0;
   }
-  function show3(id: string, el: Element | null, ma: number) {
-    const g = gadgets.get(id)!;
-    if (!el || !over(el, g.units)) return;
-    const { lens, halo } = g.light(ma);
+  function show3(k: Kind, el: Element | null, levels: number[]) {
+    if (!el) return;
+    const g = gadgets(k);
+    if (!over(el, g.units)) return;
+    const lit = g.lights.map(({ glow, ...mesh }, i) => ({
+      ...mesh,
+      ...{ color: glow(levels[i] ?? 0) },
+    }));
     show(g.shell);
-    show(g.lens, 0, lens);
-    if (!halo[3]) return;
+    for (const { lens, color } of lit) show(lens, 0, color.lens);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    show(g.halo, 0, halo);
+    for (const { halo, color } of lit)
+      if (color.halo[3]) show(halo, 0, color.halo);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
-  function draw(b: Board, j: Job, ma: number, shelf: boolean, done: string[]) {
+  function draw(
+    b: Board,
+    k: Kind,
+    levels: number[],
+    shelf: { kind: Kind; levels: number[] }[],
+  ) {
     const ratio = Math.min(2, window.devicePixelRatio);
     w = innerWidth;
     h = innerHeight;
@@ -270,7 +340,7 @@ export function scene(canvas: HTMLCanvasElement) {
     // Bending a single wire should leave every other mesh on the GPU.
     const removed = new Set(pieces.keys());
     for (const p of b.parts) {
-      const key = JSON.stringify(p);
+      const key = k + JSON.stringify(p);
       removed.delete(p.id);
       const current = pieces.get(p.id);
       if (current?.key === key) continue;
@@ -291,17 +361,18 @@ export function scene(canvas: HTMLCanvasElement) {
       Math.max(0, Math.floor(area.height * ratio)),
     );
     if (over(document.querySelector("#board")!, 45)) {
-      show(board, 1);
+      const { top, holes } = boards(railed(k)),
+        fixed = seated(k);
+      show(top, 1);
       show(holes);
+      if (fixed) show(fixed, 1);
       for (const { mesh } of pieces.values()) show(mesh, 1);
     }
-    show3(kind(j), document.querySelector("#gadget"), ma);
+    show3(k, document.querySelector("#gadget"), levels);
     gl.disable(gl.SCISSOR_TEST);
-    if (over(document.querySelector("#meter")!, 84))
-      show(b.mode === "V" ? volts : ohms, 1);
-    if (shelf)
-      for (const id of ["robot", "radio"])
-        if (done.includes(id)) show3(id, document.querySelector("#s-" + id), 4);
+    if (over(document.querySelector("#meter")!, 84)) show(meters(b.mode), 1);
+    for (const g of shelf)
+      show3(g.kind, document.querySelector("#s-" + g.kind), g.levels);
   }
   return draw;
 }
