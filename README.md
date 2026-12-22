@@ -10,6 +10,8 @@ Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons in
 
 The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
 
+Detailed mode plays a light drizzle across the workshop, bench and lessons. In Settings, choose **Music → Off**, **Soft** (default) or **Full** independently of the rain and tool sounds. The Detailed offline pack includes a 48-bar loop of [Ease into Night by HoliznaCC0](https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game crossfades the ending into the opening and uses a 24 kHz stereo MP3.
+
 For offline play, first download the game. Then choose **Save Detailed offline** and wait for **Detailed graphics ready offline**. The offline files are shared by both links in the same browser. Removing the artwork keeps the core download and saved progress. If the art is unavailable, the game falls back to Simple.
 
 ## Returning players

@@ -2,6 +2,7 @@ import * as T from "three";
 import { kind, isHole, points, type Board, type Job } from "../game";
 import { lampKit, postHeight, type LampState } from "./lamp";
 import spec from "./stage.json";
+import { ambience } from "./ambience";
 import { attic, pose, sightline } from "./room";
 import type { Assets } from "./assets";
 import {
@@ -47,6 +48,7 @@ const surfaces = [
 type Surface = (typeof surfaces)[number];
 
 export function stage(assets: Assets, onSettle: () => void) {
+  const sound = ambience();
   const canvas = document.createElement("canvas");
   canvas.id = "stage";
   canvas.setAttribute("aria-hidden", "true");
@@ -991,6 +993,7 @@ export function stage(assets: Assets, onSettle: () => void) {
 
   return {
     canvas,
+    sound,
     draw(next: View) {
       view = next;
       sync();
@@ -1026,6 +1029,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     },
     settled: () => t === goal,
     dispose() {
+      sound.stop();
       disposed = true;
       document.body.classList.remove("gliding");
       cancelAnimationFrame(frame);

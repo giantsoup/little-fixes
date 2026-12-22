@@ -86,7 +86,11 @@ test("core works independently, artwork installs, launches offline and can be re
   await context.setOffline(true);
   try {
     const offline = await context.newPage();
+    const music = offline.waitForResponse((r) =>
+      r.url().endsWith("/ease-into-night.mp3"),
+    );
     await enter(offline);
+    expect((await music).ok()).toBe(true);
     await expect(offline.locator("#note")).toContainText("The dark eye");
     await action(offline, "settings").tap();
     await action(offline, "removeArt").tap();

@@ -104,35 +104,21 @@ function toast(text: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (t.hidden = true), 3400);
 }
-let rain: AudioBufferSourceNode | undefined;
-function rainSound() {
-  if (
-    !detailed ||
-    !s.shelf ||
-    s.mute ||
-    document.hidden ||
-    !$("welcome").hidden
-  ) {
-    rain?.stop();
-    rain = undefined;
-    return;
+function unlockAudio() {
+  if (!s.mute && window.AudioContext) {
+    try {
+      audio ??= new AudioContext();
+      if (audio.state !== "running") void audio.resume().catch(() => {});
+    } catch {
+      audio = undefined;
+    }
   }
-  if (!audio || rain) return;
-  const buffer = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate);
-  const samples = buffer.getChannelData(0);
-  let low = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const noise = Math.random() - 0.5;
-    low = 0.96 * low + 0.04 * noise;
-    samples[i] = low * 0.13 + noise * 0.008;
-  }
-  rain = audio.createBufferSource();
-  rain.buffer = buffer;
-  rain.loop = true;
-  rain.connect(audio.destination);
-  rain.start();
 }
-document.addEventListener("visibilitychange", rainSound);
+function roomSound() {
+  const audible = !document.hidden && $("welcome").hidden;
+  stage?.sound.update(audible ? audio : undefined, s, toast);
+}
+document.addEventListener("visibilitychange", roomSound);
 function beep(hz = 420, duration = 0.09) {
   if (!audio || s.mute) return;
   const osc = audio.createOscillator(),
@@ -509,7 +495,7 @@ function update(persist = true) {
         : "");
   document.body.classList.toggle("inWorkshop", s.shelf);
   document.body.classList.toggle("still", s.reduced);
-  rainSound();
+  roomSound();
   const c = s.course;
   $("lamp").innerHTML = at(1)
     ? lamp(c.positive, c.negative, c.shorted, s.reduced)
@@ -837,6 +823,14 @@ function graphicsStatus() {
           : "");
   for (const el of document.querySelectorAll("[data-graphics-status]"))
     el.textContent = status;
+  if ($("roomMusic")) $("roomMusic").hidden = !detailed;
+  for (const button of dialog.querySelectorAll<HTMLButtonElement>(
+    "[data-act^='music:']",
+  ))
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.act === "music:" + s.music),
+    );
   const extra = $("extraStatus");
   if (!extra) return;
   extra.textContent =
@@ -916,7 +910,7 @@ async function graphics(on: boolean, remember = true) {
       stage = open?.(() => {
         document.body.classList.toggle("settled", s.shelf);
       });
-      rainSound();
+      roomSound();
       tools();
       layout();
       stage?.glide(s.shelf, true);
@@ -928,6 +922,7 @@ async function graphics(on: boolean, remember = true) {
     detailed = false;
     stage?.dispose();
     stage = undefined;
+    roomSound();
     layout();
     artError =
       "Simple is active. " +
@@ -952,6 +947,8 @@ function settings() {
     "Workshop settings",
     `<p class="small">${saved} · Little Fixes 0.3${previewBuild ? " · Separate playtest save" : ""}</p><h3>Graphics</h3>${graphicsSwitch()}
  <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
+ <div id="roomMusic"><div class="row graphics" role="group" aria-label="Music volume"><strong>Music</strong>${btn("music:off", "Off")}${btn("music:soft", "Soft")}${btn("music:full", "Full")}</div>
+ <p class="small">Ease into Night · HoliznaCC0 · CC0</p></div>
  <div class="rule"></div><h3>Offline play</h3>
  <p class="small">In Safari, tap Share → Add to Home Screen. Enable Open as Web App. Open the new icon and download here before you travel.</p>
  <p id="status" role="status"></p><div class="row">${btn("download", "Download for offline play", "dark", "Download")}${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}</div>
@@ -1274,6 +1271,7 @@ async function restartWorkshop() {
     await write;
     const next = fresh();
     next.mute = s.mute;
+    next.music = s.music;
     next.reduced = s.reduced;
     await setMany(
       [
@@ -1318,7 +1316,7 @@ function action(act: string) {
       return void graphics(v === "detailed");
     case "enter":
       $("welcome").hidden = true;
-      rainSound();
+      roomSound();
       main.inert = false;
       document.querySelector("header")!.inert = false;
       layout();
@@ -1420,9 +1418,20 @@ function action(act: string) {
         "Bench guide",
         "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Tap a probe and a contact. Probes stay put. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p>",
       );
+    case "music":
+      if (v === "off" || v === "soft" || v === "full") {
+        s.music = v;
+        roomSound();
+        graphicsStatus();
+        save();
+      }
+      return;
     case "sound":
       s.mute = !s.mute;
-      if (!s.mute) beep();
+      if (!s.mute) {
+        unlockAudio();
+        beep();
+      }
       if (dialog.open) settings();
       break;
     case "motion":
@@ -1667,15 +1676,8 @@ function matchMid(q: XY) {
   return b.parts.find((p) => dist(midpoint(p), local(q)) < 1.25);
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!s.mute && window.AudioContext) {
-    try {
-      audio ??= new AudioContext();
-      if (audio.state === "suspended") void audio.resume().catch(() => {});
-    } catch {
-      audio = undefined;
-    }
-  }
-  rainSound();
+  unlockAudio();
+  roomSound();
   const el = e.target as HTMLElement;
   if (
     s.shelf ||
@@ -1921,7 +1923,11 @@ $("space").addEventListener(
 document.addEventListener("click", (e) => {
   if (suppressClick) return;
   const el = (e.target as Element).closest<HTMLElement>("[data-act]");
-  if (el) action(el.dataset.act!);
+  if (el) {
+    unlockAudio();
+    action(el.dataset.act!);
+    roomSound();
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !dialog.open) {
@@ -1984,6 +1990,7 @@ async function start() {
         const next = fresh();
         next.reduced = s.reduced;
         next.mute = s.mute;
+        next.music = s.music;
         await setMany(
           [
             ["previousWorkshop", backup],

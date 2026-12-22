@@ -126,6 +126,7 @@ export type State = {
   done: ("robot" | "radio")[];
   boards: Record<Job, Board>;
   mute: boolean;
+  music: "off" | "soft" | "full";
   reduced: boolean;
   collapsed: boolean;
 };
@@ -143,6 +144,7 @@ export function fresh(): State {
       Board
     >,
     mute: false,
+    music: "soft",
     reduced: false,
     collapsed: false,
   };
@@ -166,7 +168,9 @@ export function checked(input: unknown): State {
   };
   if (!s || s.version !== 1)
     throw new Error("Unknown save format. Choose a Little Fixes v1 save.");
+  if (!Object.hasOwn(s, "music")) s.music = "soft";
   if (
+    !["off", "soft", "full"].includes(s.music) ||
     !jobs.includes(s.job) ||
     !jobs.includes(s.returnJob) ||
     !Number.isInteger(s.step) ||
