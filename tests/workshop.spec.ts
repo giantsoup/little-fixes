@@ -64,6 +64,7 @@ const ui = (p: Page) => {
     await expect(p.locator("#result")).toContainText("9.09 mA");
     await touch("close");
     await touch("guess:3 V");
+    await step("Prediction saved");
     await tap("+");
     await tap("A2");
     await touch("part:680");
@@ -84,6 +85,7 @@ const ui = (p: Page) => {
     await tap("D2");
     await tap("D7");
     await expect(p.locator("#screen")).toContainText("3.00");
+    await step("Correct prediction");
     await step("It works!");
     await touch("stamp");
     await expect(p.locator("#shelf")).toContainText("2 of 2 restored");
@@ -108,6 +110,8 @@ test("practice, repair, rebuild, comparison and sandbox", async ({
   await build();
   await touch("job:compare");
   await step("Same light?");
+  await touch("guess:Different");
+  await step("Prediction saved");
   for (const [index, expected] of [
     "2.00 V / 4.41",
     "3.00 V / 4.41",
@@ -118,6 +122,7 @@ test("practice, repair, rebuild, comparison and sandbox", async ({
     await touch("power");
     await touch("log");
     await step(expected);
+    if (index === 1) await step("Different result");
     await touch("power");
   }
   await touch("shop");

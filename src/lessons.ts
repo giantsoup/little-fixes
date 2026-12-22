@@ -10,7 +10,7 @@ import {
   type Board,
 } from "./game";
 import { solve, type Result } from "./circuit";
-import { btn, schematic } from "./ui";
+import { btn, feedback, predictionFeedback, schematic } from "./ui";
 import { calculation, inRange, resistorVolts, targetMA } from "./resistance";
 
 export const titles = [
@@ -107,7 +107,8 @@ type Card = {
   strip?: string;
   highlight?: string;
   options?: string[];
-  prediction?: boolean;
+  prediction?: { answer: number; after: number };
+  choice?: string;
   keepControls?: boolean;
   measure?: boolean;
   selectOption?: (v: string) => void;
@@ -130,6 +131,7 @@ export function courseView(s: State, b: Board, r: Result) {
     options: string[],
     answer: number,
     success: string,
+    hint?: string,
   ): Card => ({
     title,
     why,
@@ -137,6 +139,7 @@ export function courseView(s: State, b: Board, r: Result) {
     options,
     success,
     done: c.guess === String(answer),
+    fail: c.guess !== "" && c.guess !== String(answer) ? hint : undefined,
     demo: () => {
       c.guess = String(answer);
     },
@@ -150,7 +153,7 @@ export function courseView(s: State, b: Board, r: Result) {
     success: string,
   ): Card => ({
     ...quiz(title, why, task, options, answer, success),
-    prediction: true,
+    prediction: { answer, after: 1 },
     done: c.guess !== "",
   });
   const pair = (a: string, z: string) => () => {
@@ -167,6 +170,15 @@ export function courseView(s: State, b: Board, r: Result) {
   const empty = solve([], false);
   const same = (id: string) =>
     c.hit !== id && isHole(c.hit) && empty.continuity(c.hit, id);
+  const misplaced = (red: string, black: string, reversible = false) => {
+    if (c.hit !== "red" && c.hit !== "black") return false;
+    const tip = b[c.hit];
+    return (
+      !!tip &&
+      tip !== (c.hit === "red" ? red : black) &&
+      !(reversible && (tip === red || tip === black))
+    );
+  };
   const lampOn = c.positive && c.negative && !c.shorted;
   const volts =
     b.power && b.mode === "V" && b.red && b.black
@@ -237,6 +249,7 @@ export function courseView(s: State, b: Board, r: Result) {
         ["An open circuit", "A short circuit"],
         0,
         "A gap breaks the loop. Next you’ll find connections hidden inside a board.",
+        "A short adds a shortcut. Here, the wire falling out broke the only path.",
       ),
     ];
   } else if (l === 2) {
@@ -247,6 +260,9 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Tap C4, where row C meets column 4.",
         targets: ["C4"],
         done: hit("C4"),
+        fail: c.hit
+          ? "Find the letter C on the side, then follow that row to column 4."
+          : "",
         strip: hit("C4") ? "C4" : "",
         success:
           "The five green holes share one metal strip underneath. Plugging into any of them reaches the same point.",
@@ -281,6 +297,7 @@ export function courseView(s: State, b: Board, r: Result) {
         targets: ["E10", "F10"],
         strip: hit("F10") ? "F10" : "",
         done: hit("F10"),
+        fail: c.hit ? "Look directly below the center gap in column 10." : "",
         success:
           "F10 through J10 are joined. The gap separates them from A10 through E10. A short wire called a <b>jumper</b> can bridge separate strips.",
         demo: take("F10"),
@@ -303,7 +320,7 @@ export function courseView(s: State, b: Board, r: Result) {
     pages = [
       {
         title: "Can you see a wire?",
-        prediction: true,
+        prediction: { answer: 0, after: 3 },
         why: "Is there a metal path between B6 and D6? You can’t see inside a real board. A <b>multimeter</b> is a tool for asking questions like this.",
         task: "Make a prediction before testing the two holes.",
         options: ["They connect", "They’re separate"],
@@ -333,6 +350,9 @@ export function courseView(s: State, b: Board, r: Result) {
         targets: ["B6"],
         highlight: "black",
         done: b.black === "B6",
+        fail: misplaced("", "B6")
+          ? "Find row B, then move the black tip to column 6."
+          : "",
         success:
           "The black tip stays on B6. With only one tip down there’s no pair of points to test yet.",
         demo: () => {
@@ -345,6 +365,9 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Tap Red, then D6. Look at the meter display.",
         targets: ["D6"],
         highlight: "red",
+        fail: misplaced("D6", "B6")
+          ? "Keep black on B6 and put red two rows below it."
+          : "",
         done: b.black === "B6" && b.red === "D6" && connected("B6", "D6"),
         strip: b.red === "D6" ? "D6" : "",
         success:
@@ -357,6 +380,9 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Leave black on B6. Move red to G6, across the gap.",
         targets: ["G6"],
         highlight: "red",
+        fail: misplaced("G6", "B6")
+          ? "Leave black at B6 and move red across the center gap to G6."
+          : "",
         done: b.black === "B6" && b.red === "G6" && connected("B6", "G6"),
         success:
           "OL means open here. No continuous metal path crosses that gap. Silence and OPEN are useful information too.",
@@ -374,6 +400,10 @@ export function courseView(s: State, b: Board, r: Result) {
         title: "Check your prediction",
         why: "Touch both ends of the path you want to check. The order of the colors doesn’t matter for continuity.",
         task: "Test F14 and J14 with the two probes.",
+        fail:
+          misplaced("F14", "J14", true) || (c.hit && b.red === b.black)
+            ? "Put one tip at each end of the lower strip in column 14."
+            : "",
         done:
           [b.red, b.black].includes("F14") &&
           [b.red, b.black].includes("J14") &&
@@ -389,6 +419,7 @@ export function courseView(s: State, b: Board, r: Result) {
         ["The entire gadget works", "These points are joined"],
         1,
         "You have a way to check one piece of a circuit at a time.",
+        "The meter can only test the path between its two tips.",
       ),
     ];
   } else if (l === 4) {
@@ -416,6 +447,10 @@ export function courseView(s: State, b: Board, r: Result) {
         why: "Test from one end of the suspected path to the other. The meter is set to continuity and the supply is off.",
         task: "Tap Black, then 0 V above the board. Tap Red, then LED −.",
         done: tested && !link,
+        fail:
+          misplaced("cathode", "-", true) || (c.hit && b.red === b.black)
+            ? "Test the two dark terminals above the board, one tip on each."
+            : "",
         success:
           "OPEN. You’ve located a break between LED − and 0 V. The wire may look close enough, but only the right strip will connect it.",
         demo: pair("-", "cathode"),
@@ -460,6 +495,7 @@ export function courseView(s: State, b: Board, r: Result) {
         ["The plug shared the return strip", "The probe powered the light"],
         0,
         "The supply drives the light. The meter helped you check its path.",
+        "The eye lit after you put the probes away. Think about what changed on the board.",
       ),
     ];
   } else if (l === 5) {
@@ -484,6 +520,9 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Set black on 0 V and red on +5 V.",
         targets: ["-", "+"],
         highlight: b.black === "-" ? "red" : "black",
+        fail: misplaced("+", "-")
+          ? "Start with black at the 0 V reference. Red goes on the higher voltage."
+          : "",
         done: v(5) && b.black === "-" && b.red === "+",
         success:
           "5.00 V. Red is 5 volts higher than black. You’ve measured the supply itself.",
@@ -501,6 +540,9 @@ export function courseView(s: State, b: Board, r: Result) {
         title: "A negative reading",
         why: "A negative number can be a perfectly good measurement. Tap a probe below the meter to move that tip.",
         task: "Move red to 0 V and black to +5 V.",
+        fail: misplaced("-", "+")
+          ? "To reverse the reading, put black at +5 V and red at 0 V."
+          : "",
         done: v(-5) && b.black === "+" && b.red === "-",
         success:
           "−5.00 V means red is 5 volts lower than black. The supply hasn’t changed direction. You swapped the reference.",
@@ -510,6 +552,10 @@ export function courseView(s: State, b: Board, r: Result) {
         title: "Follow the wire",
         why: "The +5 V wire lands on A3. Every point on that strip has the same voltage in our model.",
         task: "Keep black on +5 V. Pick a different point on the board that will give 0 V with red.",
+        fail:
+          c.hit && b.red && b.black
+            ? "Keep black on +5 V. Follow the orange supply wire to find a hole at the same voltage."
+            : "",
         done: v(0) && b.black === "+" && isHole(b.red),
         success:
           "Both points are at +5 V relative to the supply’s 0 V terminal. Their difference is zero even though the supply is on.",
@@ -521,7 +567,8 @@ export function courseView(s: State, b: Board, r: Result) {
         "What does −5 V tell you?",
         ["The battery is empty", "Red is lower than black"],
         1,
-        "You can now check a voltage and explain its sign.",
+        "The red tip is 5 volts lower than the black tip.",
+        "The meter reads red minus black. Which tip has the lower voltage?",
       ),
     ];
   } else if (l === 6) {
@@ -537,7 +584,12 @@ export function courseView(s: State, b: Board, r: Result) {
         btn(
           "resistance:" + n,
           n + " Ω",
-          resistor?.ohms === n ? "dark" : "soft",
+          tried && resistor.ohms === n
+            ? "answerWrong"
+            : resistor?.ohms === n
+              ? "dark"
+              : "soft",
+          tried && resistor.ohms === n ? "X" : undefined,
         ),
       )
       .join("");
@@ -574,6 +626,9 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Tap the striped resistor or one of its ends.",
         targets: ["D2", "D7"],
         done: hit("D2") || hit("D7"),
+        fail: c.hit
+          ? "Look for the striped body between the two marked holes."
+          : "",
         success:
           "This one is 680 Ω. Here it allows " +
           current +
@@ -683,6 +738,7 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "3 mA is 0.003 A. Which part gives you 3 V ÷ 0.003 A? Tap a resistor to fit it and check the current.",
         controls: choices,
         selectOhms: install,
+        choice: tried ? resistor.ohms + " Ω" : undefined,
         done: tried && Math.abs(r.ledMA - 3) < 1e-6,
         fail:
           tried && r.ledMA > 3
@@ -704,6 +760,7 @@ export function courseView(s: State, b: Board, r: Result) {
         task: "Tap a resistor in that range. Check the LED current below the board.",
         controls: choices,
         selectOhms: install,
+        choice: tried ? resistor.ohms + " Ω" : undefined,
         done: tried && inRange(r.ledMA),
         fail:
           tried && !inRange(r.ledMA)
@@ -799,6 +856,7 @@ export function courseView(s: State, b: Board, r: Result) {
         ["Every part’s position", "The electrical connections"],
         1,
         "Follow the loop one connection at a time. Use the hints and calculator if you need them.",
+        "Remember how the LED stayed lit when all the parts moved to different holes.",
       ),
     ];
     pages.forEach((p) => (p.diagram = diagram));
@@ -821,31 +879,52 @@ export function courseView(s: State, b: Board, r: Result) {
         btn(
           "guessLesson:" + i,
           v,
-          "wide " + (c.guess === String(i) ? "dark" : "soft"),
+          "wide " + (c.guess === String(i) ? "answerWrong" : "soft"),
+          c.guess === String(i) ? "X" : undefined,
+          `aria-pressed="${c.guess === String(i)}"`,
         ),
       )
       .join("") ?? "";
-  // The first continuity prediction is followed by mode and probe setup.
-  const source = pages[l === 3 && c.step === 3 ? 0 : c.step - 1];
-  const guess = source?.prediction && source.options?.[Number(c.prediction)];
+  const source = pages.find(
+    (p, index) => p.prediction && index + p.prediction.after === c.step,
+  );
+  const guess =
+    c.prediction !== "" ? source?.options?.[Number(c.prediction)] : undefined;
   const recall =
-    c.prediction !== "" && guess
-      ? "<small>Your prediction · " + guess + "</small>"
-      : "";
-  const feedback = card.done
-    ? '<div class="learnSuccess">' +
-      (c.shown ? "Demonstration · " : "") +
-      card.success +
-      "</div>" +
-      btn("advance", next, "orange wide", "ArrowRight")
-    : (card.fail || (card.options && c.guess)
-        ? '<p class="retry">' +
-          (card.fail || "Take another look at the explanation and try again.") +
-          "</p>"
-        : "") +
-      (!card.controls?.includes("showLesson")
-        ? btn("showLesson", "Show me", "under wide")
-        : "");
+    guess && !card.done ? "<small>Your prediction · " + guess + "</small>" : "";
+  const choice =
+    card.choice ||
+    (c.guess !== "" ? card.options?.[Number(c.guess)] : undefined);
+  let result = "";
+  if (card.done) {
+    if (guess && source?.prediction)
+      result = predictionFeedback(
+        guess,
+        (c.shown ? "Demonstration · " : "") + card.success,
+        Number(c.prediction) === source.prediction.answer,
+      );
+    else if (c.shown) result = feedback("demo", card.success, choice);
+    else if (card.prediction && choice)
+      result = predictionFeedback(choice, card.success);
+    else
+      result = feedback(
+        choice || isHole(c.hit) || card.targets?.includes(c.hit)
+          ? "correct"
+          : "complete",
+        card.success,
+        choice,
+      );
+    result += btn("advance", next, "orange wide", "ArrowRight");
+  } else {
+    if (card.fail || choice)
+      result = feedback(
+        "retry",
+        card.fail || "Check the explanation and choose another answer.",
+        choice,
+      );
+    if (!card.controls?.includes("showLesson"))
+      result += btn("showLesson", "Show me", "under wide");
+  }
   const html =
     '<div class="eyebrow">Lesson ' +
     l +
@@ -868,7 +947,7 @@ export function courseView(s: State, b: Board, r: Result) {
     card.task +
     "</p>" +
     (!card.done || card.keepControls ? (card.controls || "") + options : "") +
-    feedback;
+    result;
   const message =
     l === 1
       ? c.shorted
@@ -898,7 +977,7 @@ export function advanceLesson(s: State, last: boolean) {
   const c = s.course,
     b = s.boards.lesson;
   if (!last) {
-    if (c.guess) c.prediction = c.guess;
+    if (c.guess) c.prediction = c.shown ? "" : c.guess;
     c.hit = c.guess = "";
     c.shown = false;
     c.step++;

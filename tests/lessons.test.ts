@@ -100,3 +100,40 @@ test("the calculated LED range agrees with the simulated current at both limits"
     assert.equal(inRange(measured.ledMA), ohms >= 600 && ohms <= 750);
   }
 });
+
+test("every quiz shows the choice and a retry hint, then confirms a correction", () => {
+  const s = fresh();
+  let quizzes = 0;
+  for (let lesson = 1; lesson <= 7; lesson++) {
+    setupLesson(s, lesson);
+    const b = s.boards.lesson;
+    const view = () => courseView(s, b, solve(b.parts, b.power));
+    for (let i = 0; i < 12; i++) {
+      const { card, last } = view();
+      card.demo();
+      if (card.options && !card.prediction) {
+        quizzes++;
+        const right = s.course.guess;
+        const wrong = right === "0" ? "1" : "0";
+        s.course.guess = wrong;
+        const retry = view();
+        assert.match(retry.html, /data-feedback="retry"/);
+        assert.ok(retry.card.fail);
+        assert.ok(
+          retry.html.includes("<b>" + card.options[Number(wrong)] + "</b>"),
+        );
+        assert.doesNotMatch(retry.html, /data-act="advance"/);
+        s.course.guess = right;
+        const result = view();
+        assert.match(result.html, /data-feedback="correct"/);
+        assert.ok(
+          result.html.includes("<b>" + card.options[Number(right)] + "</b>"),
+        );
+        assert.doesNotMatch(result.html, /answerWrong|data-feedback="retry"/);
+      }
+      if (last) break;
+      advanceLesson(s, false);
+    }
+  }
+  assert.equal(quizzes, 6);
+});

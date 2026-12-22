@@ -975,19 +975,67 @@ input[type="number"] {
   font-weight: 750;
   line-height: 1.36;
 }
-.course .learnSuccess {
-  background: #d9ebd9;
-  border-radius: 8px;
-  line-height: 1.42;
-  margin: 12px 0;
-  padding: 13px;
+.feedback {
+  --accent: #176047;
+  --fill: #e0f1e4;
+  background: var(--fill);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  line-height: 1.35;
+  margin: 12px 0 5px;
+  padding: 12px;
+}
+.feedback:is([data-feedback="retry"], [data-feedback="miss"]) {
+  --accent: #9b3520;
+  --fill: #ffe6d7;
+}
+.feedback:is([data-feedback="pending"], [data-feedback="demo"]) {
+  --accent: #235b78;
+  --fill: #e2eef5;
+}
+.feedback strong {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: var(--accent);
+  margin-bottom: 6px;
+  font-size: 1.04em;
+}
+.feedback strong svg {
+  background: var(--accent);
+  padding: 4px;
+  height: 1.5em;
+  width: 1.5em;
+  border-radius: 50%;
+  stroke-width: 3;
+  color: white;
+  flex: none;
+}
+.feedback b {
+  display: block;
+  margin-bottom: 4px;
+}
+main:not(.course) .feedback {
+  font-size: 0.92em;
+}
+#note button.answerWrong {
+  background: #ffe6d7;
+  color: #923018;
+  box-shadow: inset 0 0 0 2px #ae452e;
+}
+.answerWrong svg {
+  stroke-width: 3;
+}
+.ohmChoices .answerWrong {
+  gap: 2px;
+}
+.ohmChoices .answerWrong svg {
+  width: 1em;
 }
 .course button {
   white-space: normal;
-}
-.course .retry {
-  color: #923f21;
-  font-weight: 600;
 }
 .course .cue,
 .course .terminal.target {

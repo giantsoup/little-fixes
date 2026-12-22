@@ -27,21 +27,20 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   test.setTimeout(140000);
   const { run, note, meter, act } = bench(p);
   await note("Make it glow");
-  await run(
-    "lead:negative",
-    ">",
-    "guessLesson:0",
-    ">",
-    "lead:positive",
-    ">",
-    "lead:positive",
-    ">",
-    "simulateShort",
-    ">",
-    "guessLesson:1",
-  );
+  const feedback = (state: string) =>
+    p.locator('#note [data-feedback="' + state + '"]');
+  await run("lead:negative", ">", "guessLesson:0");
+  await expect(feedback("pending")).toContainText("It stays lit");
+  await run(">", "lead:positive");
+  await expect(feedback("miss")).toContainText("bulb went dark");
+  await run(">", "lead:positive", ">", "simulateShort", ">", "guessLesson:1");
   await expect(act("advance")).toHaveCount(0);
-  await run("guessLesson:0", ">", "@C4");
+  await expect(feedback("retry")).toContainText("A short circuit");
+  await expect(act("guessLesson:1")).toHaveClass(/answerWrong/);
+  await run("guessLesson:0");
+  await expect(feedback("correct")).toContainText("An open circuit");
+  await expect(feedback("retry")).toHaveCount(0);
+  await run(">", "@C4");
   await expect(p.locator(".spot.strip")).toHaveCount(5);
   await run(">", "@G4");
   await note("Try another letter");
@@ -52,6 +51,7 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   await note("Listen for the path");
   await run("red", "@D6");
   await meter("CONNECTED");
+  await expect(feedback("match")).toContainText("They connect");
   await run(">", "red", "@G6");
   await meter("OPEN");
   await run(">", "guessLesson:1", ">");
@@ -111,9 +111,11 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   await note("too high");
   await run("resistance:1000", ">", "resistance:1000");
   await note("too low");
+  await expect(feedback("retry")).toContainText("1000 Ω");
   await run("resistance:330");
   await note("too high");
   await run("resistance:680");
+  await expect(feedback("correct")).toContainText("680 Ω");
   await expect(p.locator("#message")).toContainText(
     "680 Ω · LED current · 4.41 mA",
   );
@@ -256,6 +258,7 @@ test("resistor lesson shortcut and Show me fit a working part after the 1 kΩ ex
     "680 Ω · LED current · 4.41 mA",
   );
   await note("4.41 mA");
+  await expect(p.locator("[data-feedback=demo]")).toBeVisible();
   await p.reload();
   await note("Choose the LED resistor");
   await expect(p.locator("#message")).toContainText(
@@ -266,4 +269,27 @@ test("resistor lesson shortcut and Show me fit a working part after the 1 kΩ ex
   expect(
     await notebook.evaluate((e) => e.scrollHeight - e.clientHeight),
   ).toBeLessThanOrEqual(1);
+});
+
+test("answer feedback stays visible with reduced motion, after reload and on a shorter screen", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 1180, height: 740 });
+  const { run, act } = bench(p);
+  await run("settings", "motion", "close", "lessons", "lesson:7");
+  for (let n = 0; n < 6; n++) await run("showLesson", ">");
+  await run("guessLesson:0");
+  const reply = p.locator("#note .feedback");
+  await expect(reply).toHaveAttribute("data-feedback", "retry");
+  await expect(reply.locator("svg")).toBeInViewport({ ratio: 1 });
+  await expect(reply).toContainText("Every part’s position");
+  await p.reload();
+  await expect(reply).toBeInViewport({ ratio: 0.99 });
+  await expect(reply.locator("strong")).toContainText("Try again");
+  await run("guessLesson:1");
+  await expect(reply).toHaveAttribute("data-feedback", "correct");
+  await expect(reply).toContainText("The electrical connections");
+  await expect(reply).toBeInViewport({ ratio: 0.99 });
+  await expect(act("advance")).toBeInViewport({ ratio: 0.99 });
+  await expect(reply.locator("svg")).toBeVisible();
 });

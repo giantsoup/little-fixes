@@ -99,6 +99,37 @@ export const escape = (x: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+const outcomes = {
+  correct: ["Check", "Correct!"],
+  complete: ["Check", "Step complete"],
+  retry: ["X", "Try again"],
+  demo: ["BookOpen", "Demonstration"],
+  pending: ["Eye", "Prediction saved"],
+  match: ["Check", "Correct prediction"],
+  miss: ["X", "Different result"],
+} as const;
+
+export function feedback(
+  outcome: keyof typeof outcomes,
+  explanation: string,
+  choice = "",
+) {
+  const [symbol, title] = outcomes[outcome];
+  return `<div class="feedback" data-feedback="${outcome}" role="status" aria-atomic="true"><strong>${icon(symbol)}${title}</strong>${choice ? `<b>${escape(choice)}</b>` : ""}${explanation}</div>`;
+}
+
+export function predictionFeedback(
+  choice: string,
+  explanation: string,
+  matches?: boolean,
+) {
+  return feedback(
+    matches === undefined ? "pending" : matches ? "match" : "miss",
+    explanation,
+    "You predicted “" + choice + "”",
+  );
+}
+
 export const ohm = (v: number) => (v === 1000 ? "1 kΩ" : v + " Ω");
 export function sample(n: number) {
   const colors =
@@ -219,12 +250,21 @@ export function note(
         b.branch ? "dark" : "soft",
       ) +
       "</div>";
-    if (!b.guess)
+    const compared = !!(b.readings[0] && b.readings[1]);
+    if (!b.guess && !compared)
       html +=
-        '<div class="row">' +
-        btn("guess:Same", "Same", "under") +
-        btn("guess:Different", "Different", "under") +
+        '<h3 class="small">With the branch off, will brightness change?</h3><div class="row">' +
+        btn("guess:Same", "Same", "soft") +
+        btn("guess:Different", "Different", "soft") +
         "</div>";
+    else if (b.guess)
+      html += predictionFeedback(
+        b.guess + " brightness",
+        compared
+          ? "Both orders give the same LED current with the branch off."
+          : "Record both orders with the branch off to check.",
+        compared ? b.guess === "Same" : undefined,
+      );
     html +=
       '<p class="small">Measure M relative to 0 V. Try D7 or D11 for M. Check the voltage across the 680 Ω resistor too.</p>' +
       btn(
@@ -247,13 +287,8 @@ export function note(
           "</small>",
       )
       .join("");
-    if (b.readings[0] && b.readings[1])
+    if (compared)
       html +=
-        (b.guess
-          ? "<small>You predicted " +
-            b.guess.toLowerCase() +
-            " brightness.</small>"
-          : "") +
         '<p class="small">In series, both orders give the same current. M changes because the voltage drop before it changes.</p>';
     if (b.readings[2] && b.readings[3])
       html +=
@@ -304,26 +339,23 @@ export function note(
       "<small>LED drop 2 V · " +
       (b.power ? ma.toFixed(2) + " mA" : "power off") +
       "</small>";
-    if (!b.guess)
+    if (!b.guess && !b.measured)
       html +=
         '<h3 class="small">Predict the resistor voltage</h3><div class="row">' +
         ["0 V", "2 V", "3 V", "5 V"]
           .map((v) => btn("guess:" + v, v, "soft small"))
           .join("") +
         "</div>";
-    else
-      html +=
-        "<small>Your guess · " +
-        b.guess +
-        (b.measured
-          ? " · measured " +
-            b.measuredV.toFixed(2) +
-            " V. " +
-            (Math.abs(parseInt(b.guess) - b.measuredV) < 0.01
-              ? "Good prediction!"
-              : "Check the voltage drops in the loop.")
-          : " · Test it with the V setting.") +
-        "</small>";
+    else if (b.guess)
+      html += predictionFeedback(
+        b.guess,
+        b.measured
+          ? "You measured " + b.measuredV.toFixed(2) + " V across the resistor."
+          : "Check the voltage across the resistor with the V setting.",
+        b.measured
+          ? Math.abs(parseInt(b.guess) - b.measuredV) < 0.01
+          : undefined,
+      );
   }
   if (pass)
     return (

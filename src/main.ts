@@ -491,9 +491,34 @@ function update(persist = true) {
         .querySelector('[data-act="' + highlight + '"]')
         ?.classList.add("cue");
   }
-  $("note").innerHTML =
+  const notebook = $("note");
+  const previous = notebook.querySelector(".feedback")?.textContent;
+  notebook.innerHTML =
     lessonView?.html ??
     note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram);
+  const response = notebook.querySelector<HTMLElement>(".feedback");
+  if (response && response.textContent !== previous && !s.shelf) {
+    const bottom =
+      notebook.querySelector<HTMLElement>(
+        '[data-act="advance"],[data-act="stamp"]',
+      ) ?? response;
+    const bounds = notebook.getBoundingClientRect();
+    const offset = response.getBoundingClientRect().top - bounds.top - 10;
+    const overflow = bottom.getBoundingClientRect().bottom - bounds.bottom + 10;
+    if (offset < 0 || overflow > 0)
+      notebook.scrollTop += Math.min(offset, overflow > 0 ? overflow : 0);
+    if (!s.reduced)
+      response
+        .querySelector("svg")
+        ?.animate(
+          [
+            { transform: "scale(.72)" },
+            { transform: "scale(1.12)" },
+            { transform: "scale(1)" },
+          ],
+          { duration: 230, easing: "ease-out" },
+        );
+  }
   layout();
   if (persist) save();
 }
@@ -847,6 +872,7 @@ function togglePower() {
 }
 function attach(t: "red" | "black", id: string) {
   b[t] = id;
+  if (learning()) s.course.hit = t;
   clearTools();
   if (!learning() && (!b.red || !b.black)) tool = t === "red" ? "black" : "red";
   update();
