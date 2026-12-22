@@ -25,6 +25,7 @@ async function visit(directory) {
   }
 }
 await copyFile("dist/index.html", "dist/start.html");
+await copyFile("dist/index.html", "dist/resistor.html");
 await visit("");
 files.sort((a, b) => (a.path < b.path ? -1 : 1));
 for (const required of ["index.html", "manifest.webmanifest", "sw.js"]) {

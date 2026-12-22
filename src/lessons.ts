@@ -5,11 +5,13 @@ import {
   isHole,
   nameOf,
   newCourse,
+  values,
   type State,
   type Board,
 } from "./game";
 import { solve, type Result } from "./circuit";
 import { btn, schematic } from "./ui";
+import { calculation, inRange, resistorVolts, targetMA } from "./resistance";
 
 export const titles = [
   "Make a light turn on",
@@ -26,7 +28,7 @@ export const subtitles = [
   "Test a connection with two probes",
   "Find a break, then prove the repair",
   "Compare two points and swap the probes",
-  "Change direction, current and brightness",
+  "Choose resistance for a target current",
   "Match a drawing to a real circuit",
 ];
 export function setupLesson(s: State, lesson: number) {
@@ -105,7 +107,11 @@ type Card = {
   strip?: string;
   highlight?: string;
   options?: string[];
-  answer?: number;
+  prediction?: boolean;
+  keepControls?: boolean;
+  measure?: boolean;
+  selectOption?: (v: string) => void;
+  selectOhms?: (n: number) => void;
   controls?: string;
   diagram?: string;
   fail?: string;
@@ -129,7 +135,6 @@ export function courseView(s: State, b: Board, r: Result) {
     why,
     task,
     options,
-    answer,
     success,
     done: c.guess === String(answer),
     demo: () => {
@@ -145,6 +150,7 @@ export function courseView(s: State, b: Board, r: Result) {
     success: string,
   ): Card => ({
     ...quiz(title, why, task, options, answer, success),
+    prediction: true,
     done: c.guess !== "",
   });
   const pair = (a: string, z: string) => () => {
@@ -297,6 +303,7 @@ export function courseView(s: State, b: Board, r: Result) {
     pages = [
       {
         title: "Can you see a wire?",
+        prediction: true,
         why: "Is there a metal path between B6 and D6? You can’t see inside a real board. A <b>multimeter</b> is a tool for asking questions like this.",
         task: "Make a prediction before testing the two holes.",
         options: ["They connect", "They’re separate"],
@@ -520,7 +527,12 @@ export function courseView(s: State, b: Board, r: Result) {
   } else if (l === 6) {
     const resistor = b.parts.find((p) => p.id === "r");
     const swap = btn("showLesson", "Reverse LED leads", "dark wide");
-    const choose = [330, 680, 1000]
+    const install = (n: number) => {
+      if (resistor) resistor.ohms = n;
+      c.hit = String(n);
+    };
+    const tried = !!resistor && hit(String(resistor.ohms));
+    const choose = values
       .map((n) =>
         btn(
           "resistance:" + n,
@@ -529,6 +541,12 @@ export function courseView(s: State, b: Board, r: Result) {
         ),
       )
       .join("");
+    const choices = '<div class="row ohmChoices">' + choose + "</div>";
+    const probeReady = (probe: string, end: string) =>
+      !!probe && r.continuity(probe, end);
+    const redOnLeft = probeReady(b.red, "D2"),
+      blackOnRight = probeReady(b.black, "D7");
+    const selectedMA = [4, targetMA, 5][Number(c.guess)];
     pages = [
       {
         title: "A one-way light",
@@ -574,7 +592,12 @@ export function courseView(s: State, b: Board, r: Result) {
         title: "Try another value",
         why: "We started with 680 Ω and 4.41 mA. The readout below the board shows simulated LED current. Each swap includes a power cycle.",
         task: "Try 330 Ω, then compare any of the three values.",
-        controls: '<div class="row">' + choose + "</div>",
+        controls: choices,
+        keepControls: true,
+        selectOhms: (n) => {
+          if (resistor) resistor.ohms = n;
+          if (n === 330) c.hit = "tried";
+        },
         done: hit("tried"),
         success:
           "330 Ω allows 9.09 mA. Less resistance lets more current through. Try 1000 Ω for a dimmer light.",
@@ -583,14 +606,118 @@ export function courseView(s: State, b: Board, r: Result) {
           c.hit = "tried";
         },
       },
-      quiz(
-        "Protect the light",
-        "Too much current can damage an LED. The radio will need between 4 and 5 mA.",
-        "With this same supply and LED, which value would you use?",
-        ["330 Ω · 9.09 mA", "680 Ω · 4.41 mA", "1000 Ω · 3.00 mA"],
-        1,
-        "680 Ω keeps this current within the target. Next you’ll see this very circuit on paper.",
-      ),
+      {
+        title: "Which voltage counts?",
+        why: "Let’s aim for <b>4–5 mA through this LED</b>. The supply is 5 V. In this game, the voltage across the lit LED is 2 V. That’s its <b>forward voltage</b>. The rest is across the resistor.",
+        task: "Check with the meter in V mode. Place black on D7 and red on D2, at opposite ends of the resistor.",
+        targets: ["D2", "D7"],
+        highlight: blackOnRight ? "red" : "black",
+        measure: true,
+        done:
+          redOnLeft &&
+          blackOnRight &&
+          volts !== null &&
+          Math.abs(volts - resistorVolts) < 1e-6,
+        success:
+          "5 V − 2 V = 3 V. Use the voltage across the resistor. For a different LED, check its forward voltage first.",
+        fail:
+          b.black && b.red
+            ? volts !== null && volts < 0
+              ? "Swap the probes to read the drop from the higher voltage to the lower one."
+              : "Check that one tip touches each end of the striped part."
+            : "",
+        demo: pair("D7", "D2"),
+      },
+      {
+        ...quiz(
+          "Pick a target",
+          "This loop has one path, so the resistor and LED carry the same current. Aim halfway between 4 and 5 mA. That gives us <b>4.5 mA</b> and some room on either side.",
+          "Ohm’s law uses amps. Divide milliamps by 1,000. What is 4.5 mA in amps?",
+          ["0.045 A", "0.0045 A", "4.5 A"],
+          1,
+          "4.5 ÷ 1,000 = 0.0045 A. It’s the same current in a different unit.",
+        ),
+        fail: c.guess ? "Move the decimal point three places to the left." : "",
+      },
+      {
+        title: "Work back to ohms",
+        why: "<b>Ohm’s law</b> says volts = amps × ohms. We know the voltage and the current we want, so divide to find the missing value.",
+        diagram:
+          '<div class="ohmWork"><b>Ohms = volts ÷ amps</b><span>Use the voltage across the resistor.</span></div>',
+        task: "Tap the 4.5 mA target to calculate the resistance. Try the two limits too.",
+        controls:
+          '<div class="row ohmChoices">' +
+          [4, targetMA, 5]
+            .map((ma, i) =>
+              btn(
+                "guessLesson:" + i,
+                ma + " mA",
+                String(i) === c.guess ? "dark" : "soft",
+              ),
+            )
+            .join("") +
+          "</div>" +
+          (c.guess
+            ? '<div class="ohmWork"><span>' +
+              selectedMA +
+              " ÷ 1,000 = " +
+              selectedMA / 1000 +
+              " A</span><b>" +
+              calculation(resistorVolts, selectedMA) +
+              "</b></div>"
+            : ""),
+        keepControls: true,
+        selectOption: (v) => {
+          if (v === "1") c.hit = "target";
+        },
+        done: hit("target") || c.guess === "1",
+        success:
+          "The midpoint calls for about 667 Ω. At 5 mA we need 600 Ω, and at 4 mA we need 750 Ω. Any value from 600 to 750 Ω works here.",
+        demo: () => {
+          c.guess = "1";
+        },
+      },
+      {
+        title: "Try a dimmer light",
+        why: "Try a different brightness with this same LED. Aim for <b>3 mA</b>. You still have 3 V across the resistor.",
+        task: "3 mA is 0.003 A. Which part gives you 3 V ÷ 0.003 A? Tap a resistor to fit it and check the current.",
+        controls: choices,
+        selectOhms: install,
+        done: tried && Math.abs(r.ledMA - 3) < 1e-6,
+        fail:
+          tried && r.ledMA > 3
+            ? current +
+              " is too high. More resistance will bring the current down."
+            : "",
+        success:
+          "3 V ÷ 0.003 A = 1000 Ω. The board confirms " +
+          current +
+          ". A lower target current needs more resistance at the same voltage.",
+        demo: () => install(1000),
+      },
+      {
+        title: "Choose the LED resistor",
+        why: "Return to the original goal of <b>4–5 mA through this LED</b>. We calculated about 667 Ω for 4.5 mA. The parts bin doesn’t have that exact value.",
+        diagram:
+          '<div class="ohmWork"><b>600–750 Ω will work</b><span>3 V ÷ 0.005 A = 600 Ω</span><span>3 V ÷ 0.004 A = 750 Ω</span></div>' +
+          btn("calc", "Try your own numbers", "under wide", "Calculator"),
+        task: "Tap a resistor in that range. Check the LED current below the board.",
+        controls: choices,
+        selectOhms: install,
+        done: tried && inRange(r.ledMA),
+        fail:
+          tried && !inRange(r.ledMA)
+            ? current +
+              (r.ledMA > 5
+                ? " is too high. Try more resistance."
+                : " is too low. Try less resistance.")
+            : "",
+        success:
+          "680 Ω is in range. Check by dividing volts by ohms to get amps. 3 V ÷ 680 Ω ≈ 0.00441 A. Multiply by 1,000 to get " +
+          current +
+          ", inside 4–5 mA.",
+        demo: () => install(680),
+      },
     ];
   } else {
     const diagram = schematic(b, false);
@@ -667,7 +794,7 @@ export function courseView(s: State, b: Board, r: Result) {
       },
       quiz(
         "Ready for the radio",
-        "The pocket radio comes with a schematic and an empty board. You can choose your own holes.",
+        "The pocket radio’s power indicator is an LED like this one. Your job will be to rebuild just that light on an empty board using a schematic.",
         "What must match the drawing?",
         ["Every part’s position", "The electrical connections"],
         1,
@@ -700,7 +827,7 @@ export function courseView(s: State, b: Board, r: Result) {
       .join("") ?? "";
   // The first continuity prediction is followed by mode and probe setup.
   const source = pages[l === 3 && c.step === 3 ? 0 : c.step - 1];
-  const guess = source?.options?.[Number(c.prediction)];
+  const guess = source?.prediction && source.options?.[Number(c.prediction)];
   const recall =
     c.prediction !== "" && guess
       ? "<small>Your prediction · " + guess + "</small>"
@@ -711,7 +838,7 @@ export function courseView(s: State, b: Board, r: Result) {
       card.success +
       "</div>" +
       btn("advance", next, "orange wide", "ArrowRight")
-    : (card.fail || c.guess
+    : (card.fail || (card.options && c.guess)
         ? '<p class="retry">' +
           (card.fail || "Take another look at the explanation and try again.") +
           "</p>"
@@ -740,9 +867,7 @@ export function courseView(s: State, b: Board, r: Result) {
     '<p class="learnTask">' +
     card.task +
     "</p>" +
-    (!card.done || (l === 6 && c.step === 4)
-      ? (card.controls || "") + options
-      : "") +
+    (!card.done || card.keepControls ? (card.controls || "") + options : "") +
     feedback;
   const message =
     l === 1
@@ -752,7 +877,9 @@ export function courseView(s: State, b: Board, r: Result) {
           ? "Closed loop · Bulb on"
           : "Open loop · Bulb off"
       : l >= 6
-        ? "LED current · " + current
+        ? (l === 6 ? b.parts.find((p) => p.id === "r")?.ohms + " Ω · " : "") +
+          "LED current · " +
+          current
         : l === 4 && c.step === 2
           ? r.continuity("cathode", "-")
             ? "Connected · Return path restored"
@@ -775,6 +902,7 @@ export function advanceLesson(s: State, last: boolean) {
     c.hit = c.guess = "";
     c.shown = false;
     c.step++;
+    if (c.lesson === 6 && c.step === 6) b.red = b.black = "";
     if (c.lesson === 4 && c.step === 3) {
       b.red = b.black = "";
       b.mode = "V";

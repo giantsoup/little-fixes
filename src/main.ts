@@ -1,5 +1,12 @@
 import "./style.css";
 import { lamp } from "./lamp";
+import {
+  calculation,
+  currentFor,
+  inRange,
+  indicator,
+  targetMA,
+} from "./resistance";
 import { setupLesson, courseView, courseMenu, advanceLesson } from "./lessons";
 import { get, set, setMany, createStore } from "idb-keyval";
 import {
@@ -79,7 +86,7 @@ const pass = () =>
   b.power &&
   res.ledMA > 0.1 &&
   (s.job === "robot" ||
-    (s.job === "radio" && res.ledMA >= 4 && res.ledMA <= 5 && b.measured));
+    (s.job === "radio" && inRange(res.ledMA) && b.measured));
 function toast(text: string) {
   const t = $("toast");
   t.textContent = text;
@@ -284,7 +291,7 @@ function describe() {
       "The light is on!",
     ][s.step];
   if (pass()) return "It works! Inspect your circuit or stamp the ticket.";
-  if (b.power && s.job === "radio" && res.ledMA >= 4 && res.ledMA <= 5)
+  if (b.power && s.job === "radio" && inRange(res.ledMA))
     return "Set the meter to V. Probe both ends of your resistor.";
   if (b.power)
     return res.ledMA > 0.1
@@ -429,8 +436,7 @@ function update(persist = true) {
   if (
     s.job === "radio" &&
     b.power &&
-    res.ledMA >= 4 &&
-    res.ledMA <= 5 &&
+    inRange(res.ledMA) &&
     b.mode === "V" &&
     b.red &&
     b.black &&
@@ -462,7 +468,9 @@ function update(persist = true) {
   main.className =
     (s.shelf ? "shop " : "") +
     (learning()
-      ? "course lesson" + s.course.lesson
+      ? "course lesson" +
+        s.course.lesson +
+        (lessonView?.card.measure ? " measure" : "")
       : s.collapsed
         ? "closed"
         : "");
@@ -728,21 +736,66 @@ function offlineStatus() {
 function calc() {
   modalShow(
     "Pick a resistor",
-    `<p>The LED drops 2 V. That leaves 5 − 2 = 3 V across the series resistor. Divide voltage by resistance to find current.</p>
- <label>Resistance <input id="ohms" type="number" value="680" min="1" max="99999"> Ω</label><h3 id="result"></h3><p>For this radio, aim for 4–5 mA. Changing the resistor changes the amount of current.</p><div class="row">${values.map((v) => btn("calc:" + v, ohm(v))).join("")}</div>`,
+    `
+    <p>For one lit LED and a resistor in a single loop, the same current passes through both. Aim for <b>4–5 mA through ${at(6) ? "this LED" : "the radio’s indicator LED"}</b>. Start in the middle at 4.5 mA.</p>
+    <h3>1 · Find the resistor voltage</h3>
+    <div class="row"><label>Supply <input id="supplyV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.supply}"> V</label>
+    <label>LED drop <input id="dropV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.ledDrop}"> V</label></div>
+    <p id="dropResult"></p>
+    <h3>2 · Divide volts by target amps</h3>
+    <label>Target <input id="targetMA" type="number" inputmode="decimal" min="0" step="any" value="${targetMA}"> mA</label>
+    <div class="ohmWork" id="required" aria-live="polite"></div>
+    <h3>3 · Check an available part</h3>
+    <div class="row"><label>Test <input id="ohms" type="number" inputmode="decimal" step="any" value="680" min="0"> Ω</label>
+    ${values.map((v) => btn("calc:" + v, ohm(v))).join("")}</div>
+    <p id="result" aria-live="polite"></p>
+    <small>Changing these examples leaves the board alone. Reopen to reset the example.</small>`,
   );
-  const input = $<HTMLInputElement>("ohms");
-  input.oninput = () => {
-    $("result").textContent =
-      input.valueAsNumber > 0
-        ? "3 V ÷ " +
-          input.value +
-          " Ω = " +
-          (3000 / input.valueAsNumber).toFixed(2) +
-          " mA"
-        : "Enter a positive resistance.";
+  const field = (id: string) => $<HTMLInputElement>(id);
+  const render = () => {
+    const supply = field("supplyV").valueAsNumber,
+      drop = field("dropV").valueAsNumber,
+      ma = field("targetMA").valueAsNumber,
+      resistance = field("ohms").valueAsNumber;
+    const volts = Number((supply - drop).toFixed(6));
+    const valid = drop >= 0 && volts > 0;
+    $("dropResult").textContent = valid
+      ? `${supply} V − ${drop} V = ${volts} V across the resistor.`
+      : "Enter a nonnegative LED drop and a supply above it.";
+    $("required").textContent = !valid
+      ? "Check the voltages above."
+      : ma > 0
+        ? `${ma} ÷ 1,000 = ${ma / 1000} A\n${calculation(volts, ma)}`
+        : "Enter a target current above zero.";
+    const result = $("result");
+    if (!valid || !(resistance > 0)) {
+      result.textContent = valid ? "Enter a positive resistance." : "";
+      return;
+    }
+    const actual = currentFor(volts, resistance);
+    const useRange =
+      supply === indicator.supply &&
+      drop === indicator.ledDrop &&
+      ma === targetMA;
+    const amps = Number((actual / 1000).toPrecision(4));
+    result.textContent = `${volts} V ÷ ${resistance} Ω ≈ ${amps} A, or ${actual.toFixed(2)} mA. `;
+    if (useRange) {
+      result.textContent += inRange(actual)
+        ? "Within the LED’s 4–5 mA target."
+        : actual > indicator.maxMA
+          ? "Above 5 mA. Try more resistance."
+          : "Below 4 mA. Try less resistance.";
+    } else if (ma > 0) {
+      result.textContent +=
+        Math.abs(actual - ma) < 1e-8
+          ? "Matches the target."
+          : actual > ma
+            ? "Above your target. Try more resistance."
+            : "Below your target. Try less resistance.";
+    }
   };
-  input.dispatchEvent(new Event("input"));
+  for (const input of dialog.querySelectorAll("input")) input.oninput = render;
+  render();
 }
 function replay() {
   if (!learning() && !practice() && !free() && !compare()) s.returnJob = s.job;
@@ -870,7 +923,7 @@ function place(a: string, z: string) {
 function contact(id: string) {
   if (learning()) {
     if (lessonView?.card.done) return;
-    if (at(2) || at(6) || at(7)) {
+    if (at(2) || (at(6) && !lessonView?.card.measure) || at(7)) {
       s.course.hit = id;
       return update();
     }
@@ -963,7 +1016,8 @@ function probeStep() {
       at(4, 1) ||
       at(5, 1) ||
       at(5, 3) ||
-      at(5, 4))
+      at(5, 4) ||
+      !!lessonView?.card.measure)
   );
 }
 async function restartWorkshop() {
@@ -1036,6 +1090,11 @@ function action(act: string) {
           btn("close", "Cancel") +
           btn("replace", "Restore", "orange"),
       );
+    case "learnResistance":
+      dialog.close();
+      setupLesson(s, 6);
+      s.course.step = 5;
+      return changeJob("lesson");
     case "lessons":
       return modalShow("Lessons", courseMenu(s));
     case "exitLesson":
@@ -1062,14 +1121,13 @@ function action(act: string) {
       break;
     case "guessLesson":
       c.guess = v;
+      card?.selectOption?.(v);
       break;
     case "lessonHint":
       b.hint = (b.hint + 1) % 4;
       break;
     case "resistance": {
-      const p = b.parts.find((p) => p.id === "r");
-      if (p) p.ohms = Number(v);
-      if (v === "330") c.hit = "tried";
+      card?.selectOhms?.(Number(v));
       beep();
       break;
     }
@@ -1668,6 +1726,16 @@ async function start() {
   initialized = true;
   update(false);
   $("boot").hidden = true;
+  if (location.hash === "#calculate") {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (!at(6, 5) || s.shelf)
+      modalShow(
+        "Choose a resistor",
+        "<p>Jump to Lesson 6, step 6 to calculate a resistance from a target current. This replaces the current lesson step. Your repairs and completed lessons stay saved.</p>" +
+          btn("learnResistance", "Start the calculation", "orange wide") +
+          btn("close", "Keep my place", "under wide"),
+      );
+  }
   initOffline((m, r, loading) => {
     offline = m;
     ready = r;

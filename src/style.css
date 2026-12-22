@@ -940,7 +940,7 @@ input[type="number"] {
 #lamp,
 .course #rack,
 .lesson1 #space,
-:is(.lesson1, .lesson2, .lesson6, .lesson7) #tools,
+:is(.lesson1, .lesson2, .lesson6:not(.measure), .lesson7) #tools,
 :is(.lesson2, .lesson3, .lesson5) #gadget,
 :is(.lesson2, .lesson3) .terminal,
 .lesson3 #supply,
@@ -961,7 +961,7 @@ input[type="number"] {
       310px
     );
 }
-:is(.lesson1, .lesson2, .lesson6, .lesson7) #bench {
+:is(.lesson1, .lesson2, .lesson6:not(.measure), .lesson7) #bench {
   grid-template-columns: clamp(280px, 30vw, 424px) minmax(0, 1fr);
 }
 .course #note {
@@ -1025,4 +1025,32 @@ input[type="number"] {
   .course #bench {
     gap: 7px;
   }
+}
+
+.ohmWork {
+  display: grid;
+  background: #f1ebd8;
+  border-left: 4px solid #da672e;
+  border-radius: 6px;
+  padding: 12px;
+  margin: 12px 0;
+  gap: 4px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+.ohmChoices button {
+  flex: 1;
+  min-height: 46px;
+  padding: 7px 5px;
+}
+.ohmChoices .dark {
+  box-shadow: inset 0 0 0 2px #24524a;
+}
+#dialog label {
+  white-space: nowrap;
+}
+#dialog input[type="number"] {
+  min-height: 44px;
+  font: inherit;
 }

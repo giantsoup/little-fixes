@@ -275,7 +275,7 @@ export function note(
     html +=
       "<p>" +
       (radio
-        ? "Rebuild the power light for 4–5 mA. Pick a part below and tap its two endpoints. Turn on power, select V and put one probe at each end of the resistor."
+        ? "Rebuild the radio’s power indicator. Aim for 4–5 mA through its LED. Pick a part and tap two contacts. Power on, select V and probe both ends of the resistor."
         : "“He used to wink when I turned him on.” Find the misplaced jumper and get the eye glowing.") +
       "</p>";
   html +=

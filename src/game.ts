@@ -210,6 +210,11 @@ export function checked(input: unknown): State {
     ![c.guess, c.prediction].every((g) => ["", "0", "1", "2"].includes(g))
   )
     bad();
+  // Before the meter exercise, step 6 was a multiple-choice question.
+  if (c.lesson === 6 && c.step === 5 && c.guess) {
+    c.guess = "";
+    c.shown = false;
+  }
   for (const j of jobs) {
     const b = s.boards?.[j];
     if (

@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fresh, checked } from "../src/game";
 import { solve } from "../src/circuit";
+import {
+  resistanceFor,
+  currentFor,
+  inRange,
+  resistorVolts,
+  targetMA,
+} from "../src/resistance";
 import { courseView, advanceLesson, setupLesson } from "../src/lessons";
 
 test("each demonstration produces a valid, resumable result without skipping its explanation", () => {
@@ -14,6 +21,7 @@ test("each demonstration produces a valid, resumable result without skipping its
         const b = s.boards.lesson;
         return courseView(s, b, solve(b.parts, b.power));
       };
+      if (l === 6) assert.doesNotMatch(view().html, /radio/i);
       assert.equal(view().card.done, false, view().card.title);
       view().card.demo();
       s = checked(structuredClone(s));
@@ -42,4 +50,53 @@ test("lesson replays preserve the player's own completed board and its sandbox",
   }
   assert.deepEqual(s.boards.robot, original);
   assert.deepEqual(s.boards.robotLab, lab);
+});
+
+test("a previous step 6 demonstration resumes at the measurement and updates the actual 1 kΩ part", () => {
+  let s = fresh();
+  setupLesson(s, 6);
+  s.course.step = 5;
+  s.course.shown = true;
+  s.course.guess = "1";
+  s.boards.lesson.parts.find((p) => p.id === "r")!.ohms = 1000;
+  s = checked(structuredClone(s));
+  const b = s.boards.lesson;
+  function view() {
+    return courseView(s, b, solve(b.parts, b.power));
+  }
+  assert.equal(view().card.done, false);
+  assert.equal(s.course.guess, "");
+  assert.equal(s.course.shown, false);
+  for (let step = 5; step < 9; step++) {
+    view().card.demo();
+    advanceLesson(s, false);
+  }
+  assert.equal(solve(b.parts, true).ledMA, 3);
+  view().card.demo();
+  assert.equal(b.parts.find((p) => p.id === "r")!.ohms, 680);
+  assert.match(view().message, /4\.41 mA/);
+});
+
+test("the calculated LED range agrees with the simulated current at both limits", () => {
+  const s = fresh();
+  setupLesson(s, 6);
+  const b = s.boards.lesson;
+  const part = b.parts.find((p) => p.id === "r")!;
+  assert.equal(resistorVolts, 3);
+  assert.equal(Math.round(resistanceFor(resistorVolts, targetMA)), 667);
+  for (const [ma, ohms] of [
+    [5, 600],
+    [4, 750],
+    [3, 1000],
+  ]) {
+    assert.equal(resistanceFor(resistorVolts, ma), ohms);
+  }
+  for (const ohms of [330, 599, 600, 680, 750, 751, 1000]) {
+    part.ohms = ohms;
+    const measured = solve(b.parts, true);
+    assert.ok(
+      Math.abs(measured.ledMA - currentFor(resistorVolts, ohms)) < 1e-8,
+    );
+    assert.equal(inRange(measured.ledMA), ohms >= 600 && ohms <= 750);
+  }
 });

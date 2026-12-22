@@ -94,9 +94,30 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   await expect(p.locator("#message")).toContainText("9.09 mA");
   await run("resistance:1000");
   await expect(p.locator("#message")).toContainText("3.00 mA");
+  await run(">", "black", "@D2", "red", "@D7");
+  await meter("-3.00");
+  await note("Swap the probes");
+  await run("black", "@D7", "red", "@D2");
+  await meter("3.00");
+  await run(">", "guessLesson:0");
+  await note("decimal point");
+  await run("guessLesson:1", ">", "guessLesson:1");
+  await note("≈ 667 Ω");
+  await run("guessLesson:0");
+  await note("= 750 Ω");
+  await run("guessLesson:2");
+  await note("= 600 Ω");
+  await run(">", "resistance:680");
+  await note("too high");
+  await run("resistance:1000", ">", "resistance:1000");
+  await note("too low");
+  await run("resistance:330");
+  await note("too high");
+  await run("resistance:680");
+  await expect(p.locator("#message")).toContainText(
+    "680 Ω · LED current · 4.41 mA",
+  );
   await run(
-    ">",
-    "guessLesson:1",
     ">",
     "@+",
     ">",
@@ -114,7 +135,20 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
     ">",
   );
   await note("Pocket radio");
-  await run("shop");
+  await run("calc");
+  const result = p.locator("#required");
+  await expect(result).toContainText("≈ 667 Ω");
+  await p.locator("#targetMA").fill("3");
+  await expect(result).toContainText("= 1000 Ω");
+  await p.locator("#supplyV").fill("9");
+  await p.locator("#dropV").fill("3");
+  await expect(result).toContainText("= 2000 Ω");
+  await p.locator("#dropV").fill("9");
+  await expect(p.locator("#dropResult")).toContainText("supply above");
+  await p.locator("#dropV").fill("3");
+  await p.locator("#targetMA").fill("0");
+  await expect(result).toContainText("above zero");
+  await run("close", "shop");
   await expect(p.locator("#shelf")).toContainText("1 of 2 restored");
 });
 test("one-time fresh link, reload, backup restoration and manual restart", async ({
@@ -190,4 +224,46 @@ test("the playtest link can start from a previous release with a restored robot"
   await run("job:robotLab");
   await note("Free play");
   await expect(p.locator("#note")).toContainText("4.41 mA");
+});
+
+test("resistor lesson shortcut and Show me fit a working part after the 1 kΩ example", async ({
+  page: p,
+}) => {
+  const { run, note } = bench(p);
+  await p.goto("./resistor.html#calculate");
+  await run("learnResistance");
+  await note("Which voltage counts?");
+  await run(
+    "showLesson",
+    ">",
+    "showLesson",
+    ">",
+    "showLesson",
+    ">",
+    "showLesson",
+    ">",
+  );
+  await expect(p.locator("#message")).toContainText(
+    "1000 Ω · LED current · 3.00 mA",
+  );
+  await run("calc");
+  await expect(p.locator("#dialog")).not.toContainText(/radio/i);
+  await p.locator("#targetMA").fill("3");
+  await run("calc:1000");
+  await expect(p.locator("#result")).toContainText("Matches the target.");
+  await run("close", "showLesson");
+  await expect(p.locator("#message")).toContainText(
+    "680 Ω · LED current · 4.41 mA",
+  );
+  await note("4.41 mA");
+  await p.reload();
+  await note("Choose the LED resistor");
+  await expect(p.locator("#message")).toContainText(
+    "680 Ω · LED current · 4.41 mA",
+  );
+  await expect(p.locator("#dialog")).not.toBeVisible();
+  const notebook = p.locator("#note");
+  expect(
+    await notebook.evaluate((e) => e.scrollHeight - e.clientHeight),
+  ).toBeLessThanOrEqual(1);
 });
