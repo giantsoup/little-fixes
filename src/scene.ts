@@ -108,14 +108,21 @@ export function path(p: Part) {
     new T.Vector3(b.x, -b.y, 1.4),
   ]);
 }
-function part(g: T.Group, p: Part) {
+function part(g: T.Group, p: Part, detailed: boolean) {
   const a = points[p.a],
     b = points[p.b],
     m = midpoint(p),
     r = p.kind === "resistor";
   const color = r ? 0x82888d : wireColor(p);
   const tube = new T.TubeGeometry(path(p), 16, r ? 0.25 : 0.57, 10, false);
+
   mesh(g, tube, color, 0, 0, 0);
+  if (detailed) {
+    const shade = new T.Mesh(tube.clone(), wireShadow);
+    shade.position.set(0.32, -0.53, 0.04);
+    shade.scale.z = 0.01;
+    g.add(shade);
+  }
   for (const q of [a, b]) {
     disc(g, dark, q.x, q.y, 0.63, 0.91, 1.04);
     disc(g, color, q.x, q.y, 1.35, 0.66, 0.7);
@@ -175,6 +182,12 @@ function meter() {
     },
   };
 }
+const wireShadow = new T.MeshBasicMaterial({
+  color: 0x311b0a,
+  transparent: true,
+  opacity: 0.23,
+  depthWrite: false,
+});
 function dispose(g: T.Group) {
   g.traverse((o) => {
     if (o instanceof T.Mesh) {
@@ -184,6 +197,7 @@ function dispose(g: T.Group) {
   });
   g.clear();
 }
+type Art = typeof import("./detailed");
 export function scene(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -196,7 +210,7 @@ export function scene(canvas: HTMLCanvasElement) {
   const light = new T.DirectionalLight(0xfff7ee, 1.76);
   light.position.set(-3, 6, 9);
   world.add(light, new T.AmbientLight(0xffffff, 1.78));
-  const board = breadboard(),
+  let board = breadboard(),
     parts = new T.Group(),
     meter3 = meter();
   board.add(parts);
@@ -215,16 +229,96 @@ export function scene(canvas: HTMLCanvasElement) {
   );
   world.add(meter3.g, ...Object.values(shelfModels).map((m) => m.group));
   renderer.autoClear = false;
-  let last = "",
-    w = 0,
+  const probes = new Map<string, T.Group>();
+  const tipLocations: Record<
+    string,
+    { x: number; y: number; angle: number; scale: number }
+  > = {};
+  let detailed = false,
+    ledge: T.Group | undefined,
+    tilt = 0;
+  const rim = new T.DirectionalLight(0xc8e1ff, 0.95);
+  rim.position.set(5, 2, 1);
+  const edge = rim.clone();
+  let env: T.Texture | undefined;
+  function change(art?: Art) {
+    if (!!art === detailed) return;
+    board.remove(parts);
+    const geometries = new Set<T.BufferGeometry>(),
+      finishes = new Set<T.Material>();
+    const shared = new Set<T.Material>(materials.values());
+    for (const root of [
+      ...(ledge ? [ledge] : []),
+      ...probes.values(),
+      board,
+      meter3.g,
+      models.robot.group,
+      models.radio.group,
+      shelfModels.robot.group,
+      shelfModels.radio.group,
+    ]) {
+      root.removeFromParent();
+      root.traverse((obj) => {
+        if (obj instanceof T.Mesh) {
+          geometries.add(obj.geometry);
+          if (obj instanceof T.InstancedMesh) obj.dispose();
+          if (!shared.has(obj.material)) finishes.add(obj.material);
+        }
+      });
+    }
+    geometries.forEach((g) => g.dispose());
+    finishes.forEach((m) => m.dispose());
+    ledge = art?.shelf();
+    if (ledge) world.add(ledge);
+    probes.clear();
+    if (art)
+      for (const id of ["red", "black"]) {
+        const probe = art.probe(id === "red");
+        probes.set(id, probe);
+        world.add(probe);
+      }
+    env?.dispose();
+    env = art?.studio();
+    for (const scene of [world, benchWorld]) {
+      scene.environment = env ?? null;
+      scene.environmentIntensity = 0.35;
+      for (const light of scene.children)
+        if (light instanceof T.AmbientLight)
+          light.intensity = art ? 1.38 : 1.78;
+    }
+    rim.removeFromParent();
+    edge.removeFromParent();
+    if (art) {
+      world.add(rim);
+      benchWorld.add(edge);
+    }
+    board = art ? art.breadboard() : breadboard();
+    board.add(parts);
+    meter3 = art ? art.meter() : meter();
+    for (const set of [models, shelfModels]) {
+      set.robot = art ? art.robot() : gadget("robot");
+      set.radio = art ? art.radio() : gadget("radio");
+    }
+    benchWorld.add(board, models.robot.group, models.radio.group);
+    world.add(meter3.g, shelfModels.robot.group, shelfModels.radio.group);
+    detailed = !!art;
+    dispose(parts);
+    pieces.clear();
+  }
+  const pieces = new Map<string, { key: string; group: T.Group }>();
+  let w = 0,
     h = 0;
-  function place(g: T.Group, el: Element, units: number) {
+  function place(g: T.Group, el: Element, units: number, depth = 0) {
     const rect = el.getBoundingClientRect();
     g.position.set(rect.x + rect.width / 2, h - rect.y - rect.height / 2, 0);
     g.scale.setScalar(rect.width / units);
+    // Follow the notebook's tilt, aligning the working surface with the contact plane.
+    const pitch = el.classList.contains("stand") ? 0 : tilt;
+    g.rotation.x = -pitch;
+    g.position.y -= Math.sin(pitch) * depth * g.scale.x;
     g.visible = !!rect.width;
   }
-  return (b: Board, j: Job, ma: number, shelf: boolean, done: string[]) => {
+  function draw(b: Board, j: Job, ma: number, shelf: boolean, done: string[]) {
     if (w !== innerWidth || h !== innerHeight) {
       w = innerWidth;
       h = innerHeight;
@@ -234,14 +328,50 @@ export function scene(canvas: HTMLCanvasElement) {
       cam.top = h;
       cam.updateProjectionMatrix();
     }
-    const cache = JSON.stringify(b.parts);
-    if (cache !== last) {
-      dispose(parts);
-      b.parts.forEach((p) => part(parts, p));
-      last = cache;
+    if (detailed) {
+      const transform = getComputedStyle(
+        document.getElementById("bench")!,
+      ).transform;
+      const matrix = new DOMMatrix(
+        transform === "none" ? undefined : transform,
+      );
+      tilt = Math.acos(Math.min(1, matrix.m22 / matrix.m11));
+    } else tilt = 0;
+    if (ledge) {
+      ledge.visible = shelf;
+      if (shelf) {
+        const bottom = document
+          .getElementById("shelf")!
+          .getBoundingClientRect().bottom;
+        ledge.position.set(w / 2, h - bottom, -360);
+        ledge.scale.setScalar(w / 1000);
+        ledge.rotation.x = 0.13;
+      }
+    }
+    // Bending a single wire should leave every other mesh on the GPU.
+    const removed = new Set(pieces.keys());
+    for (const p of b.parts) {
+      const key = JSON.stringify(p);
+      removed.delete(p.id);
+      const current = pieces.get(p.id);
+      if (current?.key === key) continue;
+      if (current) {
+        current.group.removeFromParent();
+        dispose(current.group);
+      }
+      const group = new T.Group();
+      part(group, p, detailed);
+      parts.add(group);
+      pieces.set(p.id, { key, group });
+    }
+    for (const id of removed) {
+      const { group } = pieces.get(id)!;
+      group.removeFromParent();
+      dispose(group);
+      pieces.delete(id);
     }
     place(board, document.querySelector("#board")!, 45);
-    place(meter3.g, document.querySelector("#meter")!, 84);
+    place(meter3.g, document.querySelector("#meter")!, 84, 48);
     meter3.mode(b.mode === "V");
     Object.entries(models).forEach(([id, m]) => {
       const active = id === kind(j);
@@ -251,6 +381,7 @@ export function scene(canvas: HTMLCanvasElement) {
           m.group,
           target,
           id === "practice" ? 55 : id === "robot" ? 75 : 108,
+          id === "robot" ? 6 : 11,
         );
       else m.group.visible = false;
       m.light(ma);
@@ -264,6 +395,25 @@ export function scene(canvas: HTMLCanvasElement) {
       } else m.group.visible = false;
     }
     const area = document.getElementById("space")!.getBoundingClientRect();
+    for (const id of ["red", "black"] as const) {
+      const probe = probes.get(id);
+      delete tipLocations[id];
+      if (!probe) continue;
+      probe.visible = false;
+      if (!b[id] || !meter3.g.visible || shelf) continue;
+      const point = points[b[id]];
+      const x = board.position.x + point.x * board.scale.x,
+        y = h - board.position.y + point.y * board.scale.x;
+      if (x < area.left || x > area.right || y < area.top || y > area.bottom)
+        continue;
+      const angle = id === "red" ? 0.81 : -0.68;
+      const scale = Math.min(1.65, w / 1050, h / 740);
+      tipLocations[id] = { x, y, angle, scale };
+      probe.position.set(x, h - y, 900);
+      probe.rotation.z = -angle;
+      probe.scale.setScalar(scale);
+      probe.visible = true;
+    }
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.setScissor(area.left, h - area.bottom, area.width, area.height);
@@ -271,5 +421,6 @@ export function scene(canvas: HTMLCanvasElement) {
     renderer.render(benchWorld, cam);
     renderer.setScissorTest(false);
     renderer.render(world, cam);
-  };
+  }
+  return Object.assign(draw, { change, tipLocations });
 }

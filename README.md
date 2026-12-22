@@ -4,6 +4,14 @@
 
 Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons introduce a closed loop, breadboard strips, continuity, a robot repair, voltage, LED polarity and resistance, and reading a schematic. Then build a radio indicator from its schematic. Stamp a working ticket to unlock a sandbox copy. The radio shelf also has an experiment about current and voltage.
 
+## Rain on the Glass playtest
+
+[Try the Detailed robot repair](https://giantsoup.github.io/little-fixes/rain.html) in landscape. This link starts at the robot bench, uses a separate playtest save and remembers its own graphics preference. Return to the same link to continue. **Restart job** resets the current repair. The installed app opens the regular workshop.
+
+The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
+
+For offline play, first download the game. Then choose **Save Detailed offline** and wait for **Detailed graphics ready offline**. The offline files are shared by both links in the same browser. Removing the artwork keeps the core download and saved progress. If the art is unavailable, the game falls back to Simple.
+
 ## Returning players
 
 Use **Lessons** to explore the new course while keeping your workshop. **Settings → Quick practice** opens the original short tutorial. **Settings → Start fresh** resets this browser after confirmation and keeps one previous workshop locally. Export before resetting again if you need to keep more than one backup.
@@ -30,6 +38,8 @@ Storage belongs to the browser or installed app. Transfer progress with Settings
 Use Node 24 or newer. Install with `npm ci`. Run `npm run dev` for the workbench. Use `npm run build` and `npm run preview` to exercise the offline inventory in a production build. Open the printed URL including the `/little-fixes/` project path.
 
 For the full local suite install browsers with `npx playwright install chromium webkit` and run `npm run check`. The browser tests start a local production preview. Set `LF_URL` to a deployed project URL with its trailing slash to run the same tests on a release. Two multi-touch tests use Chromium's native touch injection. Test on a physical iPad as well.
+
+Run the core gameplay flows in Detailed with `LF_DETAILED=1 npx playwright test tests/workshop.spec.ts tests/lessons.spec.ts -g "all seven lessons|practice, repair|two-finger|finger drag"` after a production build. The dedicated graphics tests also check save isolation, switching, fallback and offline artwork.
 
 GitHub Actions runs the circuit tests and TypeScript build before publishing the static output to Pages. Game content and circuit logic run locally. The optional offline download verifies a versioned file inventory before activating an update.
 

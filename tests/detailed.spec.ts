@@ -1,0 +1,156 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const action = (p: Page, id: string) =>
+  p.locator('[data-act="' + id + '"]:visible').last();
+const hole = (p: Page, id: string) => p.locator('[data-contact="' + id + '"]');
+async function enter(p: Page) {
+  await p.goto("rain.html");
+  await expect(p.locator("html")).toHaveClass(/detailed/, { timeout: 15000 });
+  await action(p, "enter").tap();
+}
+test("rain playtest keeps the regular save, supports a live graphics switch and preserves undo", async ({
+  page: p,
+}) => {
+  const errors: string[] = [];
+  p.on("pageerror", (err) => errors.push(err.message));
+  const tap = async (id: string) => action(p, id).tap();
+  await p.goto("./");
+  await tap("lead:negative");
+  await expect(p.locator("#message")).toContainText("Bulb on");
+  await enter(p);
+  await expect(p.locator("#note")).toContainText("The dark eye");
+  await tap("black");
+  await hole(p, "D11").tap();
+  await hole(p, "D16").tap();
+  await expect(p.locator("#screen")).toContainText("OPEN");
+  await hole(p, "E15").tap();
+  await hole(p, "E16").tap();
+  await expect(p.locator("#screen")).toContainText("CONNECTED");
+  await tap("settings");
+  await tap("graphics:simple");
+  await expect(p.locator("html")).not.toHaveClass(/detailed/);
+  await expect(p.locator("#screen")).toContainText("CONNECTED");
+  await tap("graphics:detailed");
+  await expect(p.locator("html")).toHaveClass(/detailed/);
+  await tap("close");
+  await tap("undo");
+  await expect(p.locator("#screen")).toContainText("OPEN");
+  const from = await hole(p, "E15").boundingBox(),
+    to = await hole(p, "E16").boundingBox();
+  await p.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, {
+    steps: 5,
+  });
+  await expect(p.locator("#glass")).toContainText("E16");
+  await p.mouse.up();
+  await expect(p.locator("#screen")).toContainText("CONNECTED");
+  await tap("power");
+  await expect(p.locator("#note")).toContainText("It works!");
+  await tap("stamp");
+  await expect(action(p, "job:robotLab")).toBeVisible();
+  await tap("job:radio");
+  await expect(p.locator("#note")).toContainText("Pocket radio");
+  await tap("settings");
+  await tap("graphics:simple");
+  await tap("close");
+  await p.reload();
+  await expect(action(p, "enter")).toHaveText("Continue");
+  await tap("enter");
+  await expect(p.locator("#note")).toContainText("Pocket radio");
+  await expect(p.locator("html")).not.toHaveClass(/detailed/);
+  await p.goto("./");
+  await expect(p.locator("#message")).toContainText("Bulb on");
+  await expect(p.locator("html")).not.toHaveClass(/detailed/);
+  expect(errors).toEqual([]);
+});
+test("core works independently, artwork installs, launches offline and can be removed", async ({
+  page: p,
+  context,
+}) => {
+  const requests: string[] = [];
+  p.on("request", (r) => requests.push(r.url()));
+  await p.goto("./");
+  await action(p, "settings").tap();
+  await action(p, "download").tap();
+  await expect(p.locator("#status")).toContainText("Ready offline", {
+    timeout: 18000,
+  });
+  expect(
+    requests.filter((r) => /\/(detailed\/|assets\/detailed-)/.test(r)),
+  ).toEqual([]);
+  await action(p, "saveArt").tap();
+  await expect(p.locator("#extraStatus")).toContainText("ready offline", {
+    timeout: 15000,
+  });
+  await context.setOffline(true);
+  try {
+    const offline = await context.newPage();
+    await enter(offline);
+    await expect(offline.locator("#note")).toContainText("The dark eye");
+    await action(offline, "settings").tap();
+    await action(offline, "removeArt").tap();
+    await expect(offline.locator("#extraStatus")).toContainText(
+      "Save the artwork",
+    );
+    await expect(offline.locator("#status")).toContainText("Ready offline");
+    await offline.close();
+  } finally {
+    await context.setOffline(false);
+  }
+});
+test("a missing texture leaves the current game playable", async ({
+  page: p,
+}) => {
+  await p.route("**/detailed/mat.webp", (route) => route.abort());
+  await p.goto("rain.html");
+  await expect(p.locator("#welcome [data-graphics-status]")).toContainText(
+    "Simple is active",
+  );
+  await action(p, "enter").click();
+  await expect(p.locator("html")).not.toHaveClass(/detailed/);
+  await action(p, "power").tap();
+  await expect(p.locator("#message")).toContainText("dark");
+});
+test("short landscape layout keeps the full board in reach with reduced motion", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 1194, height: 760 });
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await enter(p);
+  const tap = async (id: string) => action(p, id).tap();
+  const board = p.locator("#space");
+  const box = await board.boundingBox();
+  for (const contact of [
+    "A1",
+    "A17",
+    "J1",
+    "J17",
+    "+",
+    "-",
+    "anode",
+    "cathode",
+  ]) {
+    const r = await hole(p, contact).boundingBox();
+    expect(r!.x).toBeGreaterThanOrEqual(box!.x);
+    expect(r!.x + r!.width).toBeLessThanOrEqual(box!.x + box!.width);
+    expect(r!.y).toBeGreaterThanOrEqual(box!.y);
+    expect(r!.y + r!.height).toBeLessThanOrEqual(box!.y + box!.height);
+  }
+  await tap("zoom");
+  const width = (await hole(p, "E11").boundingBox())!.width;
+  await tap("shop");
+  await expect(p.locator("body")).toHaveClass(/still/);
+  expect(
+    await p.locator("#bench").evaluate((el) => el.getAnimations().length),
+  ).toBe(0);
+  await p.locator("#shelf .resume").tap();
+  expect((await hole(p, "E11").boundingBox())!.width).toBeCloseTo(width);
+  await tap("fit");
+  await tap("collapse");
+  await hole(p, "E15").tap();
+  await hole(p, "E16").tap();
+  await tap("power");
+  await tap("collapse");
+  await expect(action(p, "stamp")).toBeVisible();
+});

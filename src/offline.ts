@@ -7,6 +7,9 @@ const root = new URL(import.meta.env.BASE_URL, location.origin).href;
 const prefix = "little-fixes:" + root;
 const pointer = root + "__offline_state__";
 const inventory = root + "offline.json";
+const artwork = root + "detailed.json";
+const packPrefix = prefix + "detailed:";
+const pack = (version: string) => caches.open(packPrefix + version);
 const meta = () => caches.open(prefix + "meta");
 const store = (version: string) => caches.open(prefix + version);
 const size = (bytes: number) =>
@@ -54,16 +57,12 @@ async function valid(response: Response | undefined, file: Asset) {
   return data.byteLength === file.size && (await hash(data)) === file.hash;
 }
 
-async function missing(cache: Cache, release: Release, checking = false) {
+async function missing(cache: Cache, files: Asset[], checking = false) {
   const needed: Asset[] = [];
   let count = 0;
-  for (const file of release.files) {
+  for (const file of files) {
     if (checking)
-      status(
-        `Checking file ${++count} of ${release.files.length}…`,
-        ready,
-        true,
-      );
+      status(`Checking file ${++count} of ${files.length}…`, ready, true);
     if (!(await valid(await cache.match(root + file.path), file)))
       needed.push(file);
   }
@@ -73,7 +72,7 @@ async function missing(cache: Cache, release: Release, checking = false) {
 async function verify(version: string, active: boolean) {
   const cache = await store(version);
   const release = await parse(await cache.match(inventory), version);
-  const needed = await missing(cache, release, true);
+  const needed = await missing(cache, release.files, true);
   if (needed.length)
     throw Error(
       `Missing or damaged ${needed[0].path} (${size(total(needed))} to repair).`,
@@ -133,8 +132,10 @@ async function offerDownload(active?: string) {
       ? "Ready offline."
       : "Connect to Wi-Fi and download the game for offline play.";
   if (active === release.version) return "Ready offline.";
+  if (active && (await installed(active)))
+    return "Ready offline. Download an update including Detailed artwork.";
   const needed = (await caches.has(prefix + release.version))
-    ? await missing(await store(release.version), release)
+    ? await missing(await store(release.version), release.files)
     : release.files;
   const remaining = size(total(needed));
   if (active)
@@ -167,20 +168,17 @@ async function control() {
   });
 }
 
-async function download() {
-  void navigator.storage?.persist?.().catch(() => false);
-  await control();
-  const release = await latest();
-  const cache = await store(release.version);
-  await cache.put(inventory, Response.json(release));
-  const needed = await missing(cache, release);
+async function saveFiles(
+  cache: Cache,
+  files: Asset[],
+  progress: (message: string) => void,
+) {
+  const needed = await missing(cache, files);
   let left = total(needed);
-  const bytes = total(release.files);
+  const bytes = total(files);
   for (const file of needed) {
-    status(
+    progress(
       `Downloading ${Math.floor((100 * (bytes - left)) / bytes)}% · ${size(left)} left`,
-      ready,
-      true,
     );
     const url = root + file.path;
     try {
@@ -197,9 +195,105 @@ async function download() {
     }
     left -= file.size;
   }
+}
+
+async function installed(version: string) {
+  return !!(await caches.match(artwork, { cacheName: packPrefix + version }));
+}
+
+async function detailedFiles(version: string): Promise<Asset[]> {
+  const cache = await store(version);
+  const release = await parse(await cache.match(inventory), version);
+  const file = release.files.find((file) => file.path === "detailed.json");
+  if (!file) return [];
+  const manifest = await cache.match(artwork);
+  if (!manifest || !(await valid(manifest.clone(), file)))
+    throw Error("Download the game again to repair detailed.json.");
+  return manifest.json();
+}
+
+async function savePack(version: string, progress: (message: string) => void) {
+  const files = await detailedFiles(version);
+  if (!files.length)
+    throw Error("Detailed artwork is unavailable for this release.");
+  const cache = await pack(version);
+  await saveFiles(cache, files, progress);
+  const needed = await missing(cache, files);
+  if (needed.length) throw Error("Could not verify " + needed[0].path);
+  // Publish only a fully verified pack. Interrupted downloads remain resumable.
+  await cache.put(artwork, Response.json(files));
+}
+
+export async function detailedStatus(): Promise<{
+  bytes: number;
+  ready: boolean;
+}> {
+  const { active } = window.caches ? await readState() : {};
+  if (!active) {
+    const response = await fetch(artwork, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw Error("Detailed artwork inventory unavailable.");
+    return { bytes: total(await response.json()), ready: false };
+  }
+  const files = await detailedFiles(active);
+  return {
+    bytes: total(files),
+    ready:
+      !!files.length &&
+      (await installed(active)) &&
+      !(await missing(await pack(active), files)).length,
+  };
+}
+
+async function managePack(action: () => Promise<void>) {
+  if (busy) throw Error("Wait for the offline check or download to finish.");
+  busy = true;
+  try {
+    await action();
+  } finally {
+    busy = false;
+  }
+}
+
+export function downloadDetailed(
+  progress: (message: string) => void = () => {},
+): Promise<void> {
+  return managePack(async () => {
+    const { active, pending } = await readState();
+    if (!active) throw Error("Download the game for offline play first.");
+    await control();
+    if (pending) await savePack(pending, progress);
+    await savePack(active, progress);
+  });
+}
+
+export function removeDetailed(): Promise<void> {
+  return managePack(async () => {
+    for (const name of await caches.keys()) {
+      if (name.startsWith(packPrefix)) await caches.delete(name);
+    }
+  });
+}
+
+async function download() {
+  void navigator.storage?.persist?.().catch(() => false);
+  await control();
+  const release = await latest();
+  const cache = await store(release.version);
+  await cache.put(inventory, Response.json(release));
+  await saveFiles(cache, release.files, (message) =>
+    status(message, ready, true),
+  );
   await verify(release.version, false);
   const state = await readState();
   const update = state.active && state.active !== release.version;
+  if (update && state.active && (await installed(state.active))) {
+    await savePack(release.version, (message) =>
+      status("Detailed artwork · " + message, ready, true),
+    );
+  }
   const next: State = update
     ? { ...state, pending: release.version }
     : { active: release.version, previous: state.previous };
@@ -207,7 +301,9 @@ async function download() {
   await verify(next.active!, true);
   const retain = new Set([next.active, next.previous, next.pending]);
   for (const name of await caches.keys()) {
-    const version = name.slice(prefix.length);
+    const version = name.slice(
+      name.startsWith(packPrefix) ? packPrefix.length : prefix.length,
+    );
     if (
       name.startsWith(prefix) &&
       /^[a-f0-9]{64}$/.test(version) &&

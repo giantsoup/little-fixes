@@ -96,7 +96,15 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => {
     throw e;
   });
+  if (process.env.LF_DETAILED)
+    await page.addInitScript(() => {
+      localStorage.setItem("little-fixes:graphics", "detailed");
+    });
   await page.goto("./");
+  if (process.env.LF_DETAILED)
+    await expect(page.locator("html")).toHaveClass(/detailed/, {
+      timeout: 15000,
+    });
   await expect(page.locator("#boot")).toBeHidden({ timeout: 15000 });
   await ui(page).touch("settings");
   await ui(page).touch("replay");

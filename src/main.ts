@@ -33,12 +33,19 @@ import { solve, type Part } from "./circuit";
 import { btn, ib, icon, sample, note, escape, ohm } from "./ui";
 import { scene } from "./scene";
 import {
+  detailedStatus,
+  downloadDetailed,
+  removeDetailed,
   initOffline,
   checkOffline,
   downloadOffline,
   removeOffline,
 } from "./offline";
 
+const previewBuild = location.pathname.endsWith("/rain.html");
+const workspace = previewBuild ? "little-fixes-rain" : "little-fixes";
+const pendingKey = workspace + ":pending";
+const graphicsKey = workspace + ":graphics";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const dialog = $<HTMLDialogElement>("dialog"),
@@ -94,6 +101,35 @@ function toast(text: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (t.hidden = true), 3400);
 }
+let rain: AudioBufferSourceNode | undefined;
+function rainSound() {
+  if (
+    !detailed ||
+    !s.shelf ||
+    s.mute ||
+    document.hidden ||
+    !$("welcome").hidden
+  ) {
+    rain?.stop();
+    rain = undefined;
+    return;
+  }
+  if (!audio || rain) return;
+  const buffer = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate);
+  const samples = buffer.getChannelData(0);
+  let low = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const noise = Math.random() - 0.5;
+    low = 0.96 * low + 0.04 * noise;
+    samples[i] = low * 0.13 + noise * 0.008;
+  }
+  rain = audio.createBufferSource();
+  rain.buffer = buffer;
+  rain.loop = true;
+  rain.connect(audio.destination);
+  rain.start();
+}
+document.addEventListener("visibilitychange", rainSound);
 function beep(hz = 420, duration = 0.09) {
   if (!audio || s.mute) return;
   const osc = audio.createOscillator(),
@@ -112,14 +148,14 @@ function save() {
   // A reload can interrupt an asynchronous IndexedDB write even after a successful drop.
   const record = JSON.stringify(snapshot);
   try {
-    localStorage.setItem("little-fixes:pending", record);
+    localStorage.setItem(pendingKey, record);
   } catch {}
   write = write
     .then(() => set("workshop", snapshot, store))
     .then(() => {
       try {
-        if (localStorage.getItem("little-fixes:pending") === record)
-          localStorage.removeItem("little-fixes:pending");
+        if (localStorage.getItem(pendingKey) === record)
+          localStorage.removeItem(pendingKey);
       } catch {}
       saved = "Saved locally";
     })
@@ -155,25 +191,34 @@ function zoomScene() {
   const bench = $("bench");
   bench.getAnimations().forEach((a) => a.cancel());
   if (s.reduced) return;
-  const el = $("bench");
-  const a = el.animate(
+  const tilted = detailed
+    ? "scale(.585) rotateX(34deg)"
+    : "scale(.54) perspective(2500px) rotateX(8deg)";
+  if (detailed) {
+    const mat = $("mat");
+    mat.getAnimations().forEach((a) => a.cancel());
+    const frames = [{ transform: "scale(1)" }, { transform: "scale(.71,.46)" }];
+    mat.animate(s.shelf ? frames : frames.reverse(), {
+      duration: 325,
+      easing: "ease-out",
+    });
+    if (s.shelf)
+      $("shelf").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 325 });
+  }
+  const a = bench.animate(
     [
       {
-        transform: s.shelf
-          ? "scale(1)"
-          : "scale(.54) perspective(2500px) rotateX(8deg)",
+        transform: s.shelf ? "scale(1)" : tilted,
       },
       {
-        transform: s.shelf
-          ? "scale(.54) perspective(2500px) rotateX(8deg)"
-          : "scale(1)",
+        transform: s.shelf ? tilted : "scale(1)",
       },
     ],
     { duration: 325, easing: "ease-out" },
   );
   const frame = () => {
     draw();
-    if (a.playState === "running") requestAnimationFrame(frame);
+    if (a.playState === "running" || a.pending) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
@@ -426,6 +471,7 @@ function shelf() {
     : "";
 }
 function update(persist = true) {
+  if (!drag) $("glass").hidden = true;
   res = solve(b.parts, b.power);
   if (res.trip) {
     b.trip = res.trip;
@@ -474,6 +520,9 @@ function update(persist = true) {
       : s.collapsed
         ? "closed"
         : "");
+  document.body.classList.toggle("inWorkshop", s.shelf);
+  document.body.classList.toggle("still", s.reduced);
+  rainSound();
   const c = s.course;
   $("lamp").innerHTML = at(1)
     ? lamp(c.positive, c.negative, c.shorted, s.reduced)
@@ -492,6 +541,7 @@ function update(persist = true) {
         ?.classList.add("cue");
   }
   const notebook = $("note");
+  notebook.dataset.job = sceneJob();
   const previous = notebook.querySelector(".feedback")?.textContent;
   notebook.innerHTML =
     lessonView?.html ??
@@ -527,7 +577,7 @@ function layout() {
     w = el.clientWidth,
     h = el.clientHeight;
   const bare = at(2) || at(3);
-  const scale = Math.min(w / 50, h / (bare ? 41 : 55)) * b.zoom;
+  const scale = Math.min(w / 50, h / (bare ? 41 : detailed ? 57 : 55)) * b.zoom;
   const size = scale * 45;
   const x = w / 2 + b.x * scale,
     y = h / 2 + (bare ? 0 : 6.8) * scale + b.y * scale;
@@ -538,12 +588,14 @@ function layout() {
     fontSize: Math.max(10, scale * 1.16) + "px",
   });
   const k = kind(sceneJob()),
-    gw = scale * (k === "practice" ? 13 : k === "robot" ? 11 : 16);
+    gw =
+      scale *
+      (k === "practice" ? 13 : k === "robot" ? (detailed ? 12 : 11) : 16);
   Object.assign($("gadget").style, {
     width: gw + "px",
     height: (k === "robot" ? gw : gw * 0.65) + "px",
     left: x + "px",
-    top: y - 28.6 * scale + "px",
+    top: y - (detailed ? 29.1 : 28.6) * scale + "px",
   });
   let labels = "";
   for (let i = 1; i <= 17; i++)
@@ -645,6 +697,20 @@ function draw() {
         " " +
         z.y
       : " Q " + z.x + " " + a.y + " " + z.x + " " + z.y;
+    if (detailed) {
+      const path = "M" + a.x + " " + a.y + d;
+      return (
+        '<path d="' +
+        path +
+        '" fill="none" stroke="#150d09" opacity=".52" stroke-width="8" transform="translate(1 2)"/><path d="' +
+        path +
+        '" fill="none" stroke="' +
+        color +
+        '" stroke-width="7"/><path d="' +
+        path +
+        '" fill="none" stroke="#fff0c4" opacity=".32" stroke-width="1.5" transform="translate(-1 -1)"/>'
+      );
+    }
     return (
       '<path d="M' +
       a.x +
@@ -658,7 +724,7 @@ function draw() {
       '"/>'
     );
   };
-  if (!s.shelf) {
+  if (!s.shelf || detailed) {
     const clip = $("space").getBoundingClientRect();
     svg +=
       '<defs><clipPath id="matclip"><rect x="' +
@@ -684,12 +750,26 @@ function draw() {
         );
       }
     svg += "</g>";
-    if ($("meter").clientWidth)
+    if ($("meter").clientWidth && !s.shelf)
       for (const t of ["red", "black"] as const) {
         const el = document.querySelector('[data-probe="' + t + '"]')!;
         const a = center(el),
           color = t === "red" ? "#ec4d36" : "#172126",
           rect = $("meter").getBoundingClientRect();
+        const tip = render3D.tipLocations[t];
+        el.classList.toggle("latched", !!tip);
+        if (tip) {
+          const { x, y, angle, scale } = tip;
+          const dx = scale * Math.cos(angle),
+            dy = scale * Math.sin(angle);
+          const sx = rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
+            sy = rect.y + rect.height * 0.92;
+          const tx = x + dx * 101,
+            ty = y + dy * 101;
+          const d = `M${sx} ${sy} C${sx} ${sy + 95} ${rect.left - 30} ${sy + 70} ${rect.left - 36} ${sy - 15} S${tx + dx * 75} ${ty + dy * 75} ${tx} ${ty}`;
+          svg += `<path d="${d}" stroke="#160c08" stroke-opacity=".38" fill="none" stroke-width="10" transform="translate(2 3)"/><path d="${d}" stroke="${color}" stroke-width="7" fill="none"/><path d="${d}" stroke="#fff1ce66" stroke-width="1.6" fill="none" transform="translate(-1 -1)"/><circle cx="${x}" cy="${y}" r="10" stroke="white" stroke-width="5" fill="none"/><circle cx="${x}" cy="${y}" r="10" stroke="${color}" stroke-width="3" fill="none"/>`;
+          continue;
+        }
         svg += cord(
           {
             x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
@@ -731,20 +811,153 @@ function modalShow(title: string, content: string, mode = "") {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
+
+let detailed = false,
+  loadingArt = false,
+  packBusy = false,
+  artError = "",
+  packMessage = "",
+  packBytes = 0,
+  packReady = false;
+let graphicsRequest = 0,
+  packCheck = 0;
+function graphicsStatus() {
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-act^='graphics:']",
+  )) {
+    const choice = button.dataset.act === "graphics:detailed";
+    button.setAttribute("aria-pressed", String(choice === detailed));
+    button.disabled = loadingArt && choice;
+  }
+  const status = loadingArt
+    ? "Preparing the 3D models and workbench…"
+    : artError ||
+      (detailed ? "Rain on the Glass" : "Simple graphics") +
+        (packBytes
+          ? " · Detailed download " + Math.ceil(packBytes / 1000) + " KB"
+          : "");
+  for (const el of document.querySelectorAll("[data-graphics-status]"))
+    el.textContent = status;
+  const extra = $("extraStatus");
+  if (!extra) return;
+  extra.textContent =
+    packMessage ||
+    (packReady
+      ? "Detailed graphics ready offline."
+      : ready
+        ? "Save the artwork too if you want Detailed offline."
+        : "Save the game first to add Detailed artwork offline.");
+  for (const el of dialog.querySelectorAll<HTMLButtonElement>(
+    '[data-act="saveArt"],[data-act="removeArt"]',
+  )) {
+    el.hidden = el.dataset.act === "saveArt" ? packReady : !packReady;
+    el.disabled = packBusy || busy || !ready;
+  }
+  for (const el of dialog.querySelectorAll<HTMLButtonElement>(
+    '[data-act="download"],[data-act="evict"],[data-act="verify"]',
+  ))
+    el.disabled = busy || packBusy;
+}
+async function refreshPack() {
+  const token = ++packCheck;
+  try {
+    const result = await detailedStatus();
+    if (token !== packCheck) return;
+    packBytes = result.bytes;
+    packReady = result.ready;
+  } catch {
+    if (token !== packCheck) return;
+    packReady = false;
+  }
+  graphicsStatus();
+}
+async function packAction(save: boolean) {
+  if (packBusy || busy) return;
+  packBusy = true;
+  packMessage = save ? "Saving artwork…" : "Removing artwork…";
+  graphicsStatus();
+  try {
+    if (save)
+      await downloadDetailed((m) => {
+        packMessage = m;
+        graphicsStatus();
+      });
+    else await removeDetailed();
+    packMessage = "";
+  } catch (e) {
+    packMessage = (e as Error).message;
+  } finally {
+    packBusy = false;
+    await refreshPack();
+  }
+}
+function rememberGraphics(on: boolean) {
+  try {
+    localStorage.setItem(graphicsKey, on ? "detailed" : "simple");
+  } catch {}
+}
+async function graphics(on: boolean, remember = true) {
+  const token = ++graphicsRequest;
+  loadingArt = on && !detailed;
+  artError = "";
+  graphicsStatus();
+  try {
+    if (on !== detailed) {
+      const art = on ? await import("./detailed") : undefined;
+      if (art) await art.prepare();
+      if (token !== graphicsRequest) return;
+      // Keep the same board, undo stack and active tool through the change.
+      while (fingers.size && token === graphicsRequest)
+        await new Promise(requestAnimationFrame);
+      if (token !== graphicsRequest) return;
+      render3D.change(art);
+      detailed = on;
+      document.documentElement.classList.toggle("detailed", on);
+      rainSound();
+      layout();
+    }
+    if (remember) rememberGraphics(on);
+  } catch (err) {
+    if (token !== graphicsRequest) return;
+    document.documentElement.classList.remove("detailed");
+    detailed = false;
+    render3D.change();
+    layout();
+    artError =
+      "Simple is active. " +
+      ((err as Error).message.includes("texture")
+        ? (err as Error).message
+        : "Detailed graphics couldn’t load. Reconnect and reload to retry.");
+    if (!dialog.open && $("welcome").hidden) toast(artError);
+  } finally {
+    if (token === graphicsRequest) {
+      loadingArt = false;
+      graphicsStatus();
+    }
+  }
+}
+const graphicsSwitch = () =>
+  '<div class="row graphics" role="group" aria-label="Graphics">' +
+  btn("graphics:simple", "Simple") +
+  btn("graphics:detailed", "Detailed") +
+  '</div><p class="small" data-graphics-status role="status"></p>';
 function settings() {
   modalShow(
     "Workshop settings",
-    `<p class="small">${saved} · Little Fixes 0.2</p>
+    `<p class="small">${saved} · Little Fixes 0.3${previewBuild ? " · Separate playtest save" : ""}</p><h3>Graphics</h3>${graphicsSwitch()}
  <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
  <div class="rule"></div><h3>Offline play</h3>
  <p class="small">In Safari, tap Share → Add to Home Screen. Enable Open as Web App. Open the new icon and download here before you travel.</p>
  <p id="status" role="status"></p><div class="row">${btn("download", "Download for offline play", "dark", "Download")}${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}</div>
+ <p class="small" id="extraStatus" role="status"></p><div class="row">${btn("saveArt", "Save Detailed offline")}${btn("removeArt", "Remove artwork")}</div>
  <div class="rule"></div><h3>Transfer your progress</h3><p class="small">Safari and the Home Screen app use separate saves. Export here, then import the file in the other app.</p>
  <div class="row">${btn("export", "Export save", "", "Download")}${btn("import", "Import save", "", "Upload")}</div><div class="rule"></div>
  <div class="row">${btn("replay", "Quick practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}</div><div class="row">${btn("fresh", "Start fresh", "warn")}${backup ? btn("restore", "Restore previous workshop") : ""}</div>`,
     "settings",
   );
   offlineStatus();
+  graphicsStatus();
+  void refreshPack();
 }
 function offlineStatus() {
   if (!$("status")) return;
@@ -1095,6 +1308,19 @@ function action(act: string) {
       );
   }
   switch (k) {
+    case "graphics":
+      return void graphics(v === "detailed");
+    case "enter":
+      $("welcome").hidden = true;
+      rainSound();
+      main.inert = false;
+      document.querySelector("header")!.inert = false;
+      layout();
+      return;
+    case "saveArt":
+      return void packAction(true);
+    case "removeArt":
+      return void packAction(false);
     case "fresh":
       return modalShow(
         "Start from Lesson 1?",
@@ -1195,6 +1421,11 @@ function action(act: string) {
       break;
     case "motion":
       s.reduced = !s.reduced;
+      if (s.reduced)
+        for (const id of ["mat", "bench", "shelf"])
+          $(id)
+            .getAnimations()
+            .forEach((a) => a.cancel());
       settings();
       break;
     case "download":
@@ -1371,8 +1602,9 @@ function magnify(q: XY, id: string, bad: boolean) {
   const p = points[id];
   el.hidden = false;
   el.className = bad ? "bad" : "";
-  el.style.left = Math.min(innerWidth - 62, Math.max(q.x, 62)) + "px";
-  el.style.top = (q.y > 160 ? q.y - 145 : q.y + 35) + "px";
+  const margin = detailed ? 78 : 62;
+  el.style.left = Math.min(innerWidth - margin, Math.max(q.x, margin)) + "px";
+  el.style.top = (q.y > 180 ? q.y - (detailed ? 172 : 145) : q.y + 35) + "px";
   let body = '<rect width="96" height="72" fill="#fff9e7" rx="5"/>';
   for (const [h, a] of Object.entries(points))
     if (dist(p, a) < 6) {
@@ -1438,6 +1670,7 @@ document.addEventListener("pointerdown", (e) => {
       audio = undefined;
     }
   }
+  rainSound();
   const el = e.target as HTMLElement;
   if (
     s.shelf ||
@@ -1531,7 +1764,34 @@ function preview(q: XY, id: string) {
     `<svg width="100%" height="100%"><path d="M${a.x},${a.y} Q${(a.x + z.x) / 2},${(a.y + z.y) / 2 - 18} ${z.x},${z.y}" stroke="${invalid ? "#fa7037" : "#39cded"}" stroke-width="6" fill="none" stroke-dasharray="8 4"/><circle cx="${z.x}" cy="${z.y}" r="10" stroke="white" fill="none" stroke-width="3"/></svg>`;
 }
 document.addEventListener("pointermove", (e) => {
-  if (!fingers.has(e.pointerId)) return;
+  if (!fingers.has(e.pointerId)) {
+    if (
+      e.pointerType === "mouse" &&
+      !drag &&
+      !dialog.open &&
+      !s.shelf &&
+      detailed
+    ) {
+      const over = (e.target as Element).closest("#space");
+      const id = over ? nearest(xy(e)) : "";
+      const selected = tool === "red" || tool === "black" || tool === "reveal";
+      if (id && (tool || first || moving)) {
+        const blocked =
+          !selected &&
+          (b.power ||
+            (first
+              ? !!fits(
+                  b.parts.filter((p) => p !== selectedPart()),
+                  first,
+                  id,
+                  Number(tool) || selectedPart()?.ohms,
+                )
+              : !!partAt(id)));
+        magnify(xy(e), id, blocked);
+      } else $("glass").hidden = true;
+    }
+    return;
+  }
   const q = xy(e);
   fingers.set(e.pointerId, q);
   if (pinch) {
@@ -1696,18 +1956,22 @@ $<HTMLInputElement>("file").onchange = async (e) => {
   }
 };
 async function start() {
+  let returning = false;
+  if (previewBuild) s.job = "robot";
   $("loading").textContent = "Reading your workshop…";
   try {
-    store = createStore("little-fixes", "states");
+    store = createStore(workspace, "states");
     let recovery: string | null = null;
     try {
-      recovery = localStorage.getItem("little-fixes:pending");
+      recovery = localStorage.getItem(pendingKey);
     } catch {}
     const prior = recovery
       ? JSON.parse(recovery)
       : await get("workshop", store);
-    if (prior) s = checked(prior);
-    else s.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prior) {
+      s = checked(prior);
+      returning = true;
+    } else s.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     backup = await get("previousWorkshop", store);
     if (location.pathname.endsWith("/start.html")) {
       if (!(await get("startedCourse02", store))) {
@@ -1725,7 +1989,7 @@ async function start() {
         );
         s = next;
         try {
-          localStorage.removeItem("little-fixes:pending");
+          localStorage.removeItem(pendingKey);
         } catch {}
       }
       // Keep this launch path on reload even if an older offline worker still owns the root.
@@ -1751,7 +2015,27 @@ async function start() {
   await document.fonts.ready;
   initialized = true;
   update(false);
+  let preference: string | null = null;
+  try {
+    preference = localStorage.getItem(graphicsKey);
+  } catch {}
+  if (previewBuild) {
+    const welcome = $("welcome");
+    welcome.innerHTML =
+      ib("settings", "Settings", "Settings") +
+      '<div class="startCard"><svg viewBox="0 0 146 28" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="3"><circle cx="7" cy="14" r="5"/><circle cx="139" cy="14" r="5"/><path d="M12 14H44l6 -10 12 20 12 -20 12 20 11 -20 6 10H134"/></g></svg><h1>Little Fixes</h1>' +
+      btn("enter", returning ? "Continue" : "Start robot repair") +
+      graphicsSwitch() +
+      "<small>Playtest · Saved separately from your workshop</small></div>";
+    welcome.hidden = false;
+    main.inert = true;
+    document.querySelector("header")!.inert = true;
+    void refreshPack();
+  }
   $("boot").hidden = true;
+  if (preference === "detailed" || (previewBuild && !preference))
+    void graphics(true, false);
+  else graphicsStatus();
   if (location.hash === "#calculate") {
     history.replaceState(null, "", location.pathname + location.search);
     if (!at(6, 5) || s.shelf)
@@ -1767,6 +2051,11 @@ async function start() {
     ready = r;
     busy = loading;
     offlineStatus();
+    graphicsStatus();
+    if (!busy && dialog.open && modal === "settings") {
+      if (!packBusy) packMessage = "";
+      void refreshPack();
+    }
   });
   window.addEventListener("resize", () => {
     cancelAnimationFrame(anim);

@@ -18,7 +18,13 @@ test.beforeEach(async ({ page: p }) => {
   p.on("pageerror", (e) => {
     throw e;
   });
+  if (process.env.LF_DETAILED)
+    await p.addInitScript(() => {
+      localStorage.setItem("little-fixes:graphics", "detailed");
+    });
   await p.goto("./");
+  if (process.env.LF_DETAILED)
+    await expect(p.locator("html")).toHaveClass(/detailed/, { timeout: 15000 });
   await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
 });
 test("all seven lessons by touch, including an unmarked probe test and the new robot fault", async ({
