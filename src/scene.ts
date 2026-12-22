@@ -264,6 +264,7 @@ export function scene(canvas: HTMLCanvasElement) {
       } else m.group.visible = false;
     }
     const area = document.getElementById("space")!.getBoundingClientRect();
+    renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.setScissor(area.left, h - area.bottom, area.width, area.height);
     renderer.setScissorTest(true);
