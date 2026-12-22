@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { drizzle, droplet, rate, benchLevel } from "../src/detailed/rain.ts";
 import { checked, fresh } from "../src/game.ts";
-test("drizzle stays well below the meter and the loop has no silent edge", () => {
+test("drips stay below the drizzle and the loop has no silent edge", () => {
   let seed = 73;
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
@@ -16,11 +16,14 @@ test("drizzle stays well below the meter and the loop has no silent edge", () =>
     assert.ok(rms(edge) > average / 2);
   assert.ok(benchLevel > 0 && benchLevel < 1);
   const drip = new Float32Array(rate * 0.22);
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 100; i++) {
     droplet(drip, random);
-    assert.ok(rms(drip.slice(0, 480)) > average);
+    // Compare the first 20 ms, before the quiet tail can dilute the impact.
+    // The mono drop is spread across two channels by an equal-power panner.
+    const attack = rms(drip.subarray(0, 480)) / Math.SQRT2;
+    assert.ok(attack > 0 && attack < average);
     assert.ok(rms(drip.slice(-480)) < 0.00001);
-    assert.ok(drip.every((x) => Math.abs(x) < 0.025));
+    assert.ok(drip.every((x) => Math.abs(x) < 0.005));
   }
 });
 test("older saves default to soft music and keep their mute preference", () => {

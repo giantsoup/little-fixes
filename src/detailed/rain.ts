@@ -40,7 +40,7 @@ export function drizzle(samples: Float32Array, random = Math.random) {
 export function droplet(samples: Float32Array, random = Math.random) {
   // A soft splash followed by the brief rising resonance of a water bubble.
   const pitch = 540 + 720 * random();
-  const level = 0.005 + 0.005 * random();
+  const level = 0.001 + 0.001 * random();
   const decay = 0.014 + random() * 0.014;
   let phase = 0,
     tap = 0;
