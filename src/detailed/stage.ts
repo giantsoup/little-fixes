@@ -1,5 +1,6 @@
 import * as T from "three";
-import { kind, points, type Board, type Job } from "../game";
+import { kind, isHole, points, type Board, type Job } from "../game";
+import { lampKit, postHeight, type LampState } from "./lamp";
 import spec from "./stage.json";
 import { attic, pose, sightline } from "./room";
 import type { Assets } from "./assets";
@@ -11,6 +12,7 @@ import {
   disposePaint,
   glowTexture,
   landing,
+  meterCord,
   part,
   release,
   stock,
@@ -24,7 +26,7 @@ type View = {
   shelf: boolean;
   done: string[];
   still: boolean;
-  course?: { positive: boolean; negative: boolean; shorted: boolean };
+  course?: LampState;
 };
 const desk = 0.075,
   eye = spec.bench.eye,
@@ -177,7 +179,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 1.39,
       mid: 2.6,
       shelf: 0.8,
-      tail: [0.3, 0.98, 0.9],
+      tail: [0.3, 1, 1.06],
       light(ma: number) {
         const k = Math.min(1, ma / 4),
           hot = T.MathUtils.clamp((ma - 4) / 9, 0, 1);
@@ -204,7 +206,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 0.76,
       mid: 1.95,
       shelf: 0.8,
-      tail: [0.42, 0.06, 0.3],
+      tail: [0.42, 0.1, 0.3],
       light(ma: number) {
         const k = Math.min(1, ma / 4);
         mat.emissiveIntensity = k * 2;
@@ -247,7 +249,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       deep: 0.3,
       mid: 0,
       shelf: 0,
-      tail: [0.45, 0.17, 0.92],
+      tail: [0.45, 0.17, 0.86],
       light(ma: number) {
         const k = Math.min(1, ma / 9);
         mat.emissiveIntensity = ma ? 0.5 + k * 1.2 : 0;
@@ -341,39 +343,8 @@ export function stage(assets: Assets, onSettle: () => void) {
   }
 
   // ---- the first lesson's battery and bulb ----
-  const lesson = new T.Group(),
-    cell = prop("battery"),
-    socket = prop("socket");
-  const glassMat = new T.MeshPhysicalMaterial({
-    color: 0xfff4e2,
-    transparent: true,
-    opacity: 0.2,
-    roughness: 0.04,
-    clearcoat: 1,
-    side: T.DoubleSide,
-    depthWrite: false,
-    emissive: 0xff9a34,
-    emissiveIntensity: 0,
-  });
-  const hot = new T.MeshStandardMaterial({
-    color: 0x5a4a3c,
-    metalness: 0.6,
-    roughness: 0.4,
-    emissive: 0xffc060,
-    emissiveIntensity: 0,
-  });
-  const envelope = prop("glass", glassMat);
-  envelope.children[0].castShadow = false;
-  envelope.children[0].renderOrder = 3;
-  const bloom = halo(0xffa53c, 6.4),
-    heart = halo(0xffe2ae, 2.2);
-  bloom.position.set(0, 1.4, -2.5);
-  heart.position.set(0, 1.2, -2.35);
-  socket.add(envelope, prop("filament", hot), heart, bloom);
-  const loop = new T.Group(),
-    sparks = Array.from({ length: 14 }, () => halo(0xfff0bd, 0.5));
-  lesson.add(cell, socket, loop, ...sparks);
-  let routes: T.CatmullRomCurve3[] = [];
+  const lampModel = lampKit(prop("battery"), halo);
+  const lesson = lampModel.kit;
   scene.add(meter, clipboard, supply, board, leads, cords, lesson);
 
   // ---- layout: the DOM decides where things go, in bench pixels ----
@@ -465,7 +436,8 @@ export function stage(assets: Assets, onSettle: () => void) {
   const bench = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 },
     perch = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 };
 
-  let wired = "";
+  let wired = "",
+    lampSize = 0;
   const live = new Map<string, { key: string; g: T.Group }>();
   function sync() {
     const { board: b, course } = view!;
@@ -599,6 +571,8 @@ export function stage(assets: Assets, onSettle: () => void) {
       buttons.get("black"),
       b.red,
       b.black,
+      b.parts,
+      w,
       active(),
       h,
     ]);
@@ -621,21 +595,23 @@ export function stage(assets: Assets, onSettle: () => void) {
             .multiplyScalar(bench.s)
             .applyQuaternion(bench.q)
             .add(bench.p);
-          const end = local(id, 0);
+          const end = local(id, -1.15);
           end.z -= 4.4 * scale;
-          const mid = start.clone().lerp(end, 0.5);
+          const bend = new T.Vector3(
+            0,
+            0,
+            Math.max(scale, (end.z - start.z) * 0.56),
+          );
+          // Bridge over the robot's boots before descending to the terminals.
+          const overBoot = end.clone().sub(bend);
+          if (active() === "robot") overBoot.y = start.y + 0.25 * bench.s;
           const c = cable(
-            [
+            new T.CubicBezierCurve3(
               start,
-              start.clone().add(new T.Vector3(0, 0, 0.12)),
-              new T.Vector3(
-                start.x * 0.4 + end.x * 0.6,
-                mid.y + 0.12,
-                start.z * 0.65 + end.z * 0.35,
-              ),
-              new T.Vector3(end.x, end.y + 0.1, end.z - 0.22),
+              start.clone().add(bend),
+              overBoot,
               end,
-            ],
+            ),
             0.6 * scale,
             side < 0 ? 0xe03a22 : 0x1c1b1d,
           );
@@ -653,7 +629,7 @@ export function stage(assets: Assets, onSettle: () => void) {
         let tail: T.Vector3, lead: T.Vector3;
         const long = 4.86;
         const area = rects.space;
-        const q = spot ? points[spot] : undefined;
+        const q = spot ? landing(spot) : undefined;
         const px = q
             ? rects.board.x + rects.board.w / 2 + (q.x / 45) * rects.board.w
             : 0,
@@ -666,23 +642,61 @@ export function stage(assets: Assets, onSettle: () => void) {
           px <= area.x + area.w &&
           py >= area.y &&
           py <= area.y + area.h;
-        const angle = id === "red" ? 0.72 : -0.62;
+        const s = meter.scale.x;
+        const lane = meter.position.x - 1.75 * s - (id === "red" ? 0.29 : 0.1);
         if (reach) {
-          const lift = 0.3,
-            dir = new T.Vector3(
-              Math.cos(angle) * Math.cos(lift),
-              Math.sin(lift),
-              Math.sin(angle) * Math.cos(lift),
+          const occupied = b.parts.find(
+            (part) => part.a === spot || part.b === spot,
+          );
+          const terminal = !isHole(spot);
+          const plugged = occupied?.kind === "wire";
+          // Touch the exposed part of the screw, pin collar or resistor leg.
+          const z = terminal ? 0.43 : plugged ? 2.5 : occupied ? 1.15 : -0.12;
+          p.position.copy(local(spot, z));
+          const other = b[id === "red" ? "black" : "red"];
+          const delta = other ? landing(other).y - q!.y : 0;
+          let side = delta !== 0 ? -Math.sign(delta) : id === "red" ? 1 : -1;
+          const border = (y: number) =>
+            (y - h / 2) * unit() * (1 - (p.position.y + 1) / eye);
+          const top = border(area.y),
+            bottom = border(area.y + area.h);
+          if (p.position.z - top < 1.4) side = 1;
+          if (bottom - p.position.z < 1.4) side = -1;
+          const length = Math.min(210, h * 0.23) * unit();
+          // Fold the handles towards the free side of the board near the
+          // meter. Keep a little room for the strain relief past the handle.
+          const dx = Math.min(
+            length * 0.7,
+            Math.max(-0.3 * length, lane - p.position.x - 0.6),
+          );
+          const dz =
+            side *
+            Math.min(
+              Math.sqrt((length * 0.93) ** 2 - dx * dx),
+              Math.max(
+                0.25,
+                (side > 0 ? bottom - p.position.z : p.position.z - top) - 0.46,
+              ),
             );
-          p.scale.setScalar((Math.min(210, h * 0.23) * unit()) / long);
-          at(p, px, py, height.board);
-          p.position.y -= 0.02;
+          const dir = new T.Vector3(
+            dx,
+            Math.sqrt(length * length - dx * dx - dz * dz),
+            dz,
+          );
+          p.scale.setScalar(dir.length() / long);
+          dir.normalize();
+          if (occupied) {
+            const offset = terminal ? 1.02 : plugged ? 0.66 : 0.2;
+            p.position.addScaledVector(
+              new T.Vector3(dir.x, 0, dir.z).normalize(),
+              offset * scale,
+            );
+          }
           p.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), dir);
           tail = p.position.clone().addScaledVector(dir, long * p.scale.x);
-          lead = dir.clone().multiplyScalar(0.7);
+          lead = dir.clone().multiplyScalar(0.32);
           ring.visible = true;
-          ring.position.x = q!.x;
-          ring.position.y = -q!.y;
+          ring.position.set(q!.x, -q!.y, Math.max(0.25, z + 0.12));
           shadowOf(id).visible = false;
         } else {
           const length = home.h - 34;
@@ -705,47 +719,28 @@ export function stage(assets: Assets, onSettle: () => void) {
           m.visible = true;
         }
         p.visible = true;
-        const s = meter.scale.x,
-          jack = new T.Vector3(
-            (id === "red" ? 0.76 : -0.76) * s,
-            1.2 * s,
-            3.14 * s,
-          ).add(meter.position);
-        const low = (rects.meter.y + rects.meter.h - h / 2) * unit();
+        const jack = new T.Vector3(
+          (id === "red" ? 0.76 : -0.76) * s,
+          1.25 * s,
+          3.12 * s,
+        ).add(meter.position);
+        const low = meter.position.z + 3.36 * s;
         const drop = Math.min(
-          tall / 2 - 0.2,
-          low + (id === "red" ? 0.42 : 0.66),
+          tall / 2 - 0.3,
+          low + (id === "red" ? 0.47 : 0.73),
         );
-        const pts = reach
-          ? [
-              jack,
-              jack.clone().add(new T.Vector3(0, -0.06, 0.22)),
-              new T.Vector3(jack.x - 0.5, desk + 0.1, drop),
-              new T.Vector3(
-                meter.position.x - 2.0 * s,
-                view!.board.zoom > 1.001 ? height.board + 0.12 : desk + 0.12,
-                low - (id === "red" ? 0.3 : 1.2),
-              ),
-              tail.clone().add(lead),
-              tail,
-            ]
-          : [
-              jack,
-              jack.clone().add(new T.Vector3(0, -0.06, 0.22)),
-              new T.Vector3(
-                jack.x + (id === "red" ? 0.2 : 0.35),
-                desk + 0.12,
-                drop - 0.12,
-              ),
-              new T.Vector3((jack.x + tail.x) / 2 + 0.15, desk + 0.1, drop),
-              new T.Vector3(
-                tail.x - 0.04,
-                desk + 0.12,
-                Math.max(drop - 0.2, tail.z + 0.3),
-              ),
-              tail,
-            ];
-        cords.add(cable(pts, 0.072, id === "red" ? 0xd12a18 : 0x1c1b1d, 90));
+        const rest = reach
+          ? Math.max(height.board, height.rack) + 0.14
+          : desk + 0.12;
+        const path = meterCord(
+          jack,
+          tail,
+          lead,
+          drop,
+          rest,
+          reach ? lane : undefined,
+        );
+        cords.add(cable(path, 0.072, id === "red" ? 0xd12a18 : 0x1c1b1d, 90));
       }
     }
 
@@ -753,95 +748,13 @@ export function stage(assets: Assets, onSettle: () => void) {
     const lampRect = rects.lamp;
     lesson.visible = !!course && lampRect.w > 0;
     if (lesson.visible) {
-      const k = lampRect.w / 700;
-      const px = (x: number, y: number): [number, number] => [
-        lampRect.x + x * k,
-        lampRect.y + y * k,
-      ];
-      const size = 104 * k * unit();
-      at(socket, ...px(350, 232), desk + 0.5 * size);
-      socket.position.y = desk;
-      socket.scale.setScalar(size);
-      const cs = 64 * k * unit();
-      at(cell, ...px(350, 411), desk + 0.25 * cs);
-      cell.position.y = desk;
-      cell.scale.setScalar(cs);
-      lay("socket", {
-        x: px(190, 0)[0],
-        y: px(0, 172)[1],
-        w: 320 * k,
-        h: 122 * k,
-      });
-      lay("cell", {
-        x: px(186, 0)[0],
-        y: px(0, 350)[1],
-        w: 328 * k,
-        h: 124 * k,
-      });
-      const { positive, negative, shorted } = course!;
-      const on = positive && negative && !shorted;
-      glassMat.emissiveIntensity = on ? 0.55 : 0;
-      glassMat.opacity = on ? 0.34 : 0.2;
-      hot.emissiveIntensity = on ? 6 : 0;
-      bloom.material.opacity = on ? 0.85 : 0;
-      heart.material.opacity = on ? 0.95 : 0;
-      bulb.intensity = on ? 16 : 0;
-      at(bulb, ...px(350, 110), 1.6);
-      for (const c of [...loop.children]) release(c);
-      routes = [];
-      const p3 = (x: number, y: number, z: number) => {
-        const o = new T.Object3D();
-        at(o, ...px(x, y), z);
-        return o.position.clone();
-      };
-      for (const [i, joined] of [positive, negative].entries()) {
-        const m = (x: number) => (i ? 700 - x : x);
-        const endX = joined ? 236 : 144,
-          z = desk + 0.62 * size;
-        const pts = [
-          p3(m(184), 411, desk + 0.34 * cs),
-          p3(m(140), 408, 0.34),
-          p3(m(78), 366, 0.26),
-          p3(m(62), 318, 0.26),
-          p3(m(80), 264, 0.3),
-          p3(m(Math.min(126, endX - 28)), 236, joined ? z * 0.9 : 0.36),
-          p3(m(endX), 232, joined ? z : 0.34),
-        ];
-        const c = cable(pts, 9.5 * k * unit(), i ? 0x2a7fd4 : 0xd9341c, 70);
-        loop.add(c);
-        routes.push(new T.CatmullRomCurve3(pts, false, "centripetal"));
-        const lug = new T.Mesh(
-          new T.TorusGeometry(
-            19 * k * unit(),
-            6.5 * k * unit(),
-            12,
-            32,
-          ).rotateX(flat),
-          new T.MeshStandardMaterial({
-            color: 0xc9903f,
-            metalness: 1,
-            roughness: 0.25,
-          }),
-        );
-        lug.position.copy(pts.at(-1)!);
-        lug.castShadow = true;
-        loop.add(lug);
-      }
-      if (shorted)
-        loop.add(
-          cable(
-            [
-              p3(184, 411, 0.4),
-              p3(214, 340, 0.9),
-              p3(350, 318, 1),
-              p3(486, 340, 0.9),
-              p3(516, 411, 0.4),
-            ],
-            8 * k * unit(),
-            0xf0a51e,
-            50,
-          ),
-        );
+      lampSize = seat(
+        lesson,
+        { ...lampRect, h: (lampRect.w * 464) / 700 },
+        700,
+        postHeight,
+      );
+      lampModel.update(course!);
     } else {
       bulb.intensity = 0;
       shadowOf("socket").visible = shadowOf("cell").visible = false;
@@ -909,6 +822,25 @@ export function stage(assets: Assets, onSettle: () => void) {
     }
   }
   const spot = { robot: spec.shelf.robot, radio: spec.shelf.radio };
+  // Leave the tickets clear of the top of the bulb in the seated view.
+  function lampPose() {
+    if (!lesson.visible) return;
+    const size = lampSize * (1 - 0.32 * t);
+    lesson.scale.setScalar(size);
+    lampModel.source.getWorldPosition(bulb.position);
+    bulb.intensity = lampModel.lit() ? 85000 * size * size : 0;
+    for (const [key, z, width, depth] of [
+      ["socket", 0, 316, 130],
+      ["cell", 179, 328, 124],
+    ] as const) {
+      const shadow = shadowOf(key);
+      shadow.visible = true;
+      shadow.position.copy(lesson.position);
+      shadow.position.y += 0.004;
+      shadow.position.z += z * size;
+      shadow.scale.set(width * size * 1.16, 1, depth * size * 1.16);
+    }
+  }
   function gadgetPoses() {
     const { ma, done } = view!;
     const now = active();
@@ -949,28 +881,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     }
     const onMat = t < 0.1 && gadgets[now].g.visible;
     shadowOf("gadget").visible = onMat;
-    leads.visible = t < 0.16;
-  }
-  function loopDots() {
-    const c = view!.course,
-      on =
-        !!c &&
-        c.positive &&
-        c.negative &&
-        !c.shorted &&
-        routes.length === 2 &&
-        lesson.visible;
-    sparks.forEach((s, i) => {
-      s.visible = on;
-      if (!on) return;
-      const side = i % 2,
-        k = ((i >> 1) / 7 + clock * 0.055) % 1;
-      s.position.copy(routes[side].getPoint(side ? 1 - k : k));
-      s.position.y += 0.14;
-      s.material.opacity = 0.85;
-      s.scale.setScalar(0.34);
-    });
-    return on;
+    leads.visible = now === "practice" || t <= 0.12;
   }
   /** Trade sharpness, then idle rain, for a steady response on slower devices. */
   function keepPace(gap: number) {
@@ -1002,7 +913,7 @@ export function stage(assets: Assets, onSettle: () => void) {
       if (t === goal) settle();
     }
     if (!view.still) clock += dt;
-    const flowing = loopDots();
+    const flowing = lampModel.flow(clock);
     pose(cam, t, ratio);
     if (t > 0 && !view.still) {
       // Leaning changes the parallax between the shelf, the lamp and the rain.
@@ -1021,6 +932,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     shell.time.value = clock + 40;
     for (const l of ledge) l.visible = t > 0;
     if (dirty) {
+      lampPose();
       gadgetPoses();
       renderer.shadowMap.needsUpdate = true;
       dirty = false;

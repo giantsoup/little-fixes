@@ -81,12 +81,15 @@ export function attic(
 ) {
   const blend = { value: 0 },
     time = { value: 0 };
+  const [x, y, z] = spec.lamp.at;
   const walls = new T.ShaderMaterial({
     uniforms: {
       seated: { value: seated },
       seen: { value: seen },
       above: { value: above },
       fromSeat: { value: project(lens(1)) },
+      seatedEye: { value: lens(1).position },
+      shadeCenter: { value: new T.Vector3(x, z, -y) },
       fromAbove: { value: project(lens(0)) },
       blend,
     },
@@ -94,8 +97,10 @@ export function attic(
     vertexShader: `
       uniform mat4 fromSeat, fromAbove;
       varying vec4 vSeat, vAbove;
+      varying vec3 world;
       void main() {
         vec4 p = modelMatrix * vec4(position, 1.0);
+        world = p.xyz;
         vSeat = fromSeat * p;
         vAbove = fromAbove * p;
         gl_Position = projectionMatrix * viewMatrix * p;
@@ -104,7 +109,9 @@ export function attic(
       uniform sampler2D seated, above;
       uniform highp sampler2D seen;
       uniform float blend;
+      uniform vec3 seatedEye, shadeCenter;
       varying vec4 vSeat, vAbove;
+      varying vec3 world;
       float range(float d) { return 180.0 / (91.0 - (d * 2.0 - 1.0) * 89.0); }
       void main() {
         vec2 a = vSeat.xy / vSeat.w * 0.5 + 0.5, b = vAbove.xy / vAbove.w * 0.5 + 0.5;
@@ -120,7 +127,20 @@ export function attic(
         }
         vec3 dusk = min(textureLod(seated, clamp(a + vec2(0.0, -0.05), 0.001, 0.999), 6.0).rgb, vec3(0.013, 0.0062, 0.003));
         seat.rgb = mix(seat.rgb, dusk, hidden);
-        gl_FragColor = vec4(mix(over.rgb, seat.rgb, max(blend, 1.0 - inside)), 1.0);
+        vec3 paint = mix(over.rgb, seat.rgb, max(blend, 1.0 - inside));
+        // The back of the task lamp turns into view between the two baked views.
+        // Give the unphotographed enamel its own light instead of stretching
+        // the rim and the wall texture across it at grazing angles.
+        vec3 n = normalize(cross(dFdx(world), dFdy(world)));
+        vec3 offset = world - shadeCenter;
+        if (dot(offset,offset) < 6.4 && blend < 1.0) {
+          float facing = dot(n, normalize(seatedEye - world));
+          float missing = max(hidden, 1.0-smoothstep(0.0,0.32,facing));
+          float diffuse = 0.48 + 0.52*dot(n, normalize(vec3(0.65,1.0,0.2)));
+          vec3 enamel = vec3(0.012,0.073,0.031)*diffuse;
+          paint = mix(paint,enamel,missing*(1.0-smoothstep(0.83,1.0,blend)));
+        }
+        gl_FragColor = vec4(paint, 1.0);
         #include <colorspace_fragment>
       }`,
   });

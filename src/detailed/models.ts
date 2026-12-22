@@ -9,7 +9,7 @@ import type { Part } from "../circuit";
 export const boardDepth = 2.4;
 /** Where a lead lands. Terminals take it under their brass screw. */
 export const landing = (id: string): XY =>
-  isHole(id) ? points[id] : { x: points[id].x, y: points[id].y + 1.75 };
+  isHole(id) ? points[id] : { x: points[id].x, y: points[id].y + 1.701 };
 
 function soften(ctx: CanvasRenderingContext2D, size: number) {
   const image = ctx.createImageData(size, size);
@@ -130,7 +130,7 @@ export function breadboard() {
     for (const c of edge) {
       if (Math.abs(c[0]) > 21.58) c[0] = Math.sign(x) * 21.9;
       if (Math.abs(c[1]) > 15.23) c[1] = Math.sign(y) * 16.9;
-      if (Math.abs(c[1]) < 2.55) c[1] = Math.sign(y) * 2.75;
+      if (Math.abs(c[1]) < 2.55) c[1] = Math.sign(y) * 2.5;
     }
     const lip = square(0.86, 0),
       bevel = square(0.76, -0.12),
@@ -298,14 +298,83 @@ export function resistor(ohms: number) {
   });
   return g;
 }
+/** The jack and grip both have straight strain reliefs. Cubics preserve their
+ * tangents and stay within the height range of the controls, above the mat. */
+export function meterCord(
+  jack: T.Vector3,
+  tail: T.Vector3,
+  lead: T.Vector3,
+  drop: number,
+  rest: number,
+  lane?: number,
+) {
+  const path = new T.CurvePath<T.Vector3>();
+  const side = lane ?? tail.x;
+  const bottom = new T.Vector3((side + jack.x) / 2, rest, drop);
+  const reach = (side - jack.x) * 0.35;
+  const exit = jack
+    .clone()
+    .add(new T.Vector3(0, -0.036, (drop - jack.z) * 0.87));
+  const v = new T.Vector3(reach, 0, 0);
+  path.add(new T.CubicBezierCurve3(jack, exit, bottom.clone().sub(v), bottom));
+  const bend = tail.clone().add(lead);
+  if (lane === undefined) {
+    path.add(
+      new T.CubicBezierCurve3(bottom, bottom.clone().add(v), bend, tail),
+    );
+  } else {
+    // Round the lower corner of the meter, then run beside the case.
+    const turn = new T.Vector3(lane, rest, drop - 0.42);
+    const along = new T.Vector3(0, 0, 0.27);
+    path.add(
+      new T.CubicBezierCurve3(
+        bottom,
+        bottom.clone().add(v),
+        turn.clone().add(along),
+        turn,
+      ),
+    );
+    const gap = turn.z - bend.z;
+    if (gap > 1.3) {
+      const high = new T.Vector3(
+        lane,
+        bend.y * 0.6 + rest * 0.4,
+        bend.z + Math.min(1, gap / 2),
+      );
+      path.add(
+        new T.CubicBezierCurve3(
+          turn,
+          turn.clone().sub(along),
+          high.clone().add(along),
+          high,
+        ),
+      );
+      path.add(
+        new T.CubicBezierCurve3(
+          high,
+          high.clone().sub(along.clone().multiplyScalar(3)),
+          bend,
+          tail,
+        ),
+      );
+    } else {
+      path.add(
+        new T.CubicBezierCurve3(turn, turn.clone().sub(along), bend, tail),
+      );
+    }
+  }
+  return path;
+}
 export function cable(
-  pts: T.Vector3[],
+  pts: T.Vector3[] | T.Curve<T.Vector3>,
   radius: number,
   color: number,
   steps = 40,
 ) {
   const geo = new T.TubeGeometry(
-    new T.CatmullRomCurve3(pts, false, "centripetal"),
+    Array.isArray(pts)
+      ? new T.CatmullRomCurve3(pts, false, "centripetal")
+      : pts,
     steps,
     radius,
     10,
@@ -373,7 +442,7 @@ export function part(p: Part) {
   );
   for (const q of [a, b]) {
     solid(g, pin, boot(), q.x, -q.y, 1.1);
-    solid(g, collar, boot(), q.x, -q.y, 2.5);
+    solid(g, collar, steel(), q.x, -q.y, 2.5);
   }
   return g;
 }

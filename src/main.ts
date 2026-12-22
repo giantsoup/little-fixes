@@ -569,7 +569,8 @@ function layout() {
   const [gw, gh] = stage
     ? { practice: [13, 8.6], robot: [18, 19.3], radio: [20, 15] }[k]
     : { practice: [13, 8.45], robot: [11, 11], radio: [16, 10.4] }[k];
-  const rise = 24.4 + gh,
+  const clearance = stage && k !== "robot" ? 27.4 : 24.4,
+    rise = clearance + gh,
     span = stage && !at(5) ? rise + 19 : 55;
   // In the workshop view the whole board sits on the mat, whatever the bench zoom.
   const zoom =
@@ -589,7 +590,7 @@ function layout() {
     width: gw * scale + "px",
     height: gh * scale + "px",
     left: x + "px",
-    top: y - (stage ? 24.4 + gh / 2 : 28.6) * scale + "px",
+    top: y - (stage ? clearance + gh / 2 : 28.6) * scale + "px",
   });
   let labels = "";
   for (let i = 1; i <= 17; i++)

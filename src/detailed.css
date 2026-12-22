@@ -211,6 +211,9 @@
   display: none;
 }
 .detailed #bench {
+  /* Keep the clipboard and probes on the mat, clear of the room props. */
+  max-width: max(960px, calc((100dvh - var(--head)) * 1.55));
+  margin-inline: auto;
   grid-template-columns: clamp(236px, 25.5vw, 372px) minmax(0, 1fr) clamp(
       232px,
       22.5vw,
@@ -615,6 +618,12 @@
   font: 700 21px var(--title);
 }
 
+.detailed .lf-lamp .lf-cap text:first-child {
+  transform: translateY(29px);
+}
+.detailed :is(.gliding, main.shop) .lf-lamp .lf-cap {
+  opacity: 0;
+}
 .detailed .lf-lamp .lf-cap text:last-child {
   transform: translateX(46px);
 }
