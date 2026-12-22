@@ -41,10 +41,12 @@ const media = {};
 for (const name of (await readdir("dist/detailed")).sort()) {
   if (name.startsWith(".")) continue;
   const file = join("dist/detailed", name);
-  const id = digest(await readFile(file)).slice(0, 16);
+  const data = await readFile(file);
+  const id = digest(data).slice(0, 16);
   await mkdir(join("dist/detailed", id), { recursive: true });
   await rename(file, join("dist/detailed", id, name));
-  media[name] = id;
+  // The size lets the page show honest loading progress.
+  media[name] = [id, data.length];
 }
 const all = [];
 async function visit(directory) {

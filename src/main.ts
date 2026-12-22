@@ -64,11 +64,19 @@ const startDetailed = (() => {
   } catch {}
   return previewBuild;
 })();
-const openDetailed = async () => (await import("./detailed")).prepare();
-/** The artwork starts downloading while the save is still being read. */
-let art = startDetailed ? openDetailed() : undefined;
-art?.catch(() => {});
-/** Holds back the first Simple drawing for a moment when Detailed is about to replace it. */
+/** Share of the artwork that has arrived. Empty until its size is known. */
+let artShare: number | undefined;
+const openDetailed = async () => {
+  artShare = undefined;
+  const { prepare } = await import("./detailed");
+  return prepare((share) => {
+    artShare = share;
+    if (initialized) artProgress();
+  });
+};
+/** The artwork on its way. It starts downloading while the save is still being read. */
+let art: ReturnType<typeof openDetailed> | undefined;
+/** Holds back the first Simple drawing while Detailed is about to replace it. */
 let expecting = startDetailed;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -830,6 +838,22 @@ let detailed = false,
   packReady = false;
 let graphicsRequest = 0,
   packCheck = 0;
+/** One loading bar, shown wherever a player might be waiting. */
+const artBar = () =>
+  '<div class="artBar" hidden><progress max="100" aria-label="Loading Detailed graphics"></progress><b aria-hidden="true"></b></div>';
+function artProgress() {
+  const percent =
+    artShare === undefined ? undefined : Math.floor(artShare * 100);
+  for (const bar of document.querySelectorAll<HTMLElement>(".artBar")) {
+    bar.hidden = !loadingArt;
+    const progress = bar.querySelector("progress")!;
+    if (percent === undefined) progress.removeAttribute("value");
+    else progress.value = percent;
+    bar.querySelector("b")!.textContent =
+      percent === undefined ? "" : percent + "%";
+  }
+  $("artLoading").hidden = !loadingArt;
+}
 function graphicsStatus() {
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-act^='graphics:']",
@@ -839,7 +863,7 @@ function graphicsStatus() {
     button.disabled = loadingArt && choice;
   }
   const status = loadingArt
-    ? "Preparing the 3D models and workbench…"
+    ? "Loading Detailed. You can play in Simple."
     : artError ||
       (detailed ? "Rain on the Glass" : "Simple graphics") +
         (packBytes
@@ -847,6 +871,7 @@ function graphicsStatus() {
           : "");
   for (const el of document.querySelectorAll("[data-graphics-status]"))
     el.textContent = status;
+  artProgress();
   if ($("roomMusic")) $("roomMusic").hidden = !detailed;
   for (const button of dialog.querySelectorAll<HTMLButtonElement>(
     "[data-act^='music:']",
@@ -920,9 +945,11 @@ async function graphics(on: boolean, remember = true) {
   graphicsStatus();
   try {
     if (on !== detailed) {
-      const ready = art;
-      art = undefined;
-      const open = on ? await (ready ?? openDetailed()) : undefined;
+      // Changing your mind and back again joins the download already under way.
+      const opening = on ? (art ??= openDetailed()) : undefined;
+      const open = await opening?.finally(() => {
+        if (art === opening) art = undefined;
+      });
       if (token !== graphicsRequest) return;
       // Keep the same board, undo stack and active tool through the change.
       while (fingers.size && token === graphicsRequest)
@@ -962,7 +989,7 @@ async function graphics(on: boolean, remember = true) {
     }
   }
 }
-/** A slow download shouldn't leave the bench empty. */
+/** Play on in Simple while the artwork keeps loading. */
 function simpleMeanwhile() {
   if (!expecting) return;
   expecting = false;
@@ -972,7 +999,8 @@ const graphicsSwitch = () =>
   '<div class="row graphics" role="group" aria-label="Graphics">' +
   btn("graphics:simple", "Simple") +
   btn("graphics:detailed", "Detailed") +
-  '</div><p class="small" data-graphics-status role="status"></p>';
+  '</div><p class="small" data-graphics-status role="status"></p>' +
+  artBar();
 let releaseMessage = "Checking for updates…",
   nextBuild: string | undefined;
 let untouched = true;
@@ -2117,6 +2145,11 @@ $<HTMLInputElement>("file").onchange = async (e) => {
   }
 };
 async function start() {
+  if (startDetailed) {
+    art = openDetailed();
+    art.catch(() => {});
+  }
+  $("artLoading").innerHTML = "<span>Detailed</span>" + artBar();
   let returning = false;
   if (previewBuild) s.job = "robot";
   $("loading").textContent = "Reading your workshop…";
@@ -2191,9 +2224,19 @@ async function start() {
   }
   if (startDetailed) {
     const opening = graphics(true, false);
-    const wait = new Promise<void>((done) => setTimeout(done, 2500));
-    void wait.then(simpleMeanwhile);
-    if (!previewBuild) await Promise.race([opening, wait]);
+    if (!previewBuild) {
+      $("loading").textContent = "Loading Detailed graphics…";
+      const wait = $("wait");
+      wait.innerHTML = artBar() + btn("startSimple", "Start in Simple");
+      wait.hidden = false;
+      artProgress();
+      const play = new Promise<void>((done) => {
+        wait.querySelector("button")!.onclick = () => done();
+      });
+      await Promise.race([opening, play]);
+      simpleMeanwhile();
+      wait.remove();
+    }
   }
   $("boot").hidden = true;
   graphicsStatus();

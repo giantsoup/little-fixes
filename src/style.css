@@ -1391,3 +1391,81 @@ main:not(.course) .feedback {
 #room {
   display: none;
 }
+/* A brief load from storage finishes before the bar appears. */
+.artBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9em;
+  animation: arrive 0.2s 0.4s both;
+}
+.artBar[hidden],
+#artLoading[hidden],
+#wait[hidden] {
+  display: none;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+.artBar progress {
+  appearance: none;
+  flex: 1;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #8a917d59;
+  accent-color: var(--orange);
+}
+.artBar progress::-webkit-progress-bar {
+  background: none;
+}
+.artBar progress::-webkit-progress-value {
+  background: var(--orange);
+  border-radius: 8px;
+}
+.artBar progress::-moz-progress-bar {
+  background: var(--orange);
+}
+.artBar b {
+  min-width: 2.8em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#artLoading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 0.81em;
+  color: #54736b;
+}
+#artLoading .artBar {
+  width: 130px;
+  font-size: 1em;
+}
+#artLoading:not([hidden]) + #actions {
+  margin-left: 0;
+}
+.startCard .artBar {
+  width: 253px;
+  margin: 0 auto;
+}
+#wait {
+  width: 280px;
+  margin: 18px auto 0;
+}
+#wait button {
+  margin-top: 22px;
+  color: inherit;
+  border: 1px solid #fff8e566;
+  animation: arrive 0.2s 0.4s both;
+}
+@media (max-width: 1050px) {
+  #artLoading > span {
+    display: none;
+  }
+}

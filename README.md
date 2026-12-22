@@ -8,7 +8,7 @@ Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons in
 
 [Try the Detailed robot repair](https://giantsoup.github.io/little-fixes/rain.html) in landscape. This link starts at the robot bench, uses a separate playtest save and remembers its own graphics preference. Return to the same link to continue. **Restart job** resets the current repair. The installed app opens the regular workshop.
 
-The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
+The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. A bar shows how much of the artwork has arrived. Wait for it, or play in Simple and the game switches over when it’s ready. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
 
 Detailed mode plays a light drizzle across the workshop, bench and lessons. In Settings, choose **Music → Off**, **Soft** (default) or **Full** independently of the rain and tool sounds. The Detailed offline pack includes a 48-bar loop of [Ease into Night by HoliznaCC0](https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game crossfades the ending into the opening and uses a 24 kHz, 48 kbps stereo MP3.
 

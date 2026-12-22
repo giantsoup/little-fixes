@@ -1,19 +1,53 @@
 import * as T from "three";
-import { media } from "./media";
+import { media, sizeOf } from "./media";
 import { unpack } from "./mesh";
 
 const atlasOf = (name: string) =>
   name === "robot" || name === "radio" ? name : "kit";
+
+/** Reports the share of the artwork that has arrived, from 0 to 1. */
+export type Progress = (share: number) => void;
+/** The compressed 3D engine, which has already arrived when the artwork starts. */
+const engine = 160_000;
+function meter(report: Progress) {
+  let wanted = engine,
+    got = engine;
+  return {
+    /** Counts a file's bytes on their way through. Every file starts before the first byte lands. */
+    count(file: string, res: Response) {
+      return new Response(
+        res.body!.pipeThrough(
+          new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>(
+            {
+              transform(chunk, out) {
+                got += chunk.length;
+                if (sizeOf(file)) report(Math.min(1, got / wanted));
+                out.enqueue(chunk);
+              },
+            },
+          ),
+        ),
+        { headers: res.headers },
+      );
+    },
+    expect(file: string) {
+      wanted += sizeOf(file);
+    },
+  };
+}
+let tally: ReturnType<typeof meter> | undefined;
 
 async function get<R>(
   file: string,
   what: string,
   read: (res: Response) => Promise<R>,
 ) {
+  const counted = tally;
+  counted?.expect(file);
   try {
     const res = await fetch(media(file));
     if (!res.ok) throw Error(String(res.status));
-    return await read(res);
+    return await read(counted ? counted.count(file, res) : res);
   } catch {
     throw Error(
       "Could not load the " +
@@ -75,7 +109,8 @@ async function reflections() {
   return map;
 }
 
-export async function load() {
+export async function load(report: Progress) {
+  tally = meter(report);
   const model = (name: string) => get(name + ".mesh", name, unpack);
   const [room, props, around, seated, above, outside, ...skins] =
     await Promise.all([
