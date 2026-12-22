@@ -204,6 +204,7 @@ main.shop #bench {
   pointer-events: none;
 }
 main.shop #shelf {
+  z-index: 2;
   display: flex;
 }
 #shelf {
@@ -216,6 +217,9 @@ main.shop #shelf {
   align-items: stretch;
   justify-content: center;
   gap: 3vw;
+}
+main.shop #bench * {
+  pointer-events: none !important;
 }
 #shelf article {
   width: 27%;
@@ -930,5 +934,95 @@ input[type="number"] {
 @media (orientation: portrait) and (max-width: 950px) {
   #bench {
     grid-template-rows: minmax(0, 1fr) minmax(0, 2.4fr);
+  }
+}
+
+#lamp,
+.course #rack,
+.lesson1 #space,
+:is(.lesson1, .lesson2, .lesson6, .lesson7) #tools,
+:is(.lesson2, .lesson3, .lesson5) #gadget,
+:is(.lesson2, .lesson3) .terminal,
+.lesson3 #supply,
+.lesson5 [data-contact="anode"],
+.lesson5 [data-contact="cathode"] {
+  display: none;
+}
+.lesson1 #lamp {
+  display: block;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.course #bench {
+  grid-template-columns: clamp(280px, 28vw, 410px) minmax(0, 1fr) clamp(
+      170px,
+      17.6vw,
+      310px
+    );
+}
+:is(.lesson1, .lesson2, .lesson6, .lesson7) #bench {
+  grid-template-columns: clamp(280px, 30vw, 424px) minmax(0, 1fr);
+}
+.course #note {
+  font-size: clamp(16px, 1.28vw, 20px);
+  padding: clamp(18px, 1.9vw, 32px);
+}
+.course .step {
+  margin: 12px 0 20px;
+}
+.course .learnTask {
+  font-weight: 750;
+  line-height: 1.36;
+}
+.course .learnSuccess {
+  background: #d9ebd9;
+  border-radius: 8px;
+  line-height: 1.42;
+  margin: 12px 0;
+  padding: 13px;
+}
+.course button {
+  white-space: normal;
+}
+.course .retry {
+  color: #923f21;
+  font-weight: 600;
+}
+.course .cue,
+.course .terminal.target {
+  outline: 3px solid #ff8a39;
+  box-shadow: 0 0 0 5px #fff5ce;
+}
+.course #message {
+  font-size: 1em;
+}
+.courseLink {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 14px;
+  text-align: left;
+  margin: 3px 0;
+  padding: 9px 14px;
+}
+.courseLink b {
+  font: 700 17px "Space Mono";
+  color: #a1411f;
+}
+.courseLink.current {
+  background: #d6ebdd;
+}
+.courseLink small {
+  font-weight: 500;
+}
+@media (max-width: 1050px) {
+  .saved {
+    display: none;
+  }
+  .course #note {
+    font-size: 15px;
+  }
+  .course #bench {
+    gap: 7px;
   }
 }

@@ -1,0 +1,193 @@
+import { test, expect, type Page } from "@playwright/test";
+function bench(p: Page) {
+  const act = (id: string) => p.locator('[data-act="' + id + '"]').first();
+  const run = async (...steps: string[]) => {
+    for (const id of steps) {
+      if (id.startsWith("@"))
+        await p.locator('[data-contact="' + id.slice(1) + '"]').tap();
+      else await act(id === ">" ? "advance" : id).tap();
+    }
+  };
+  const note = async (text: string) =>
+    expect(p.locator("#note")).toContainText(text);
+  const meter = async (text: string) =>
+    expect(p.locator("#screen")).toContainText(text);
+  return { act, run, note, meter };
+}
+test.beforeEach(async ({ page: p }) => {
+  p.on("pageerror", (e) => {
+    throw e;
+  });
+  await p.goto("./");
+  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+});
+test("all seven lessons by touch, including an unmarked probe test and the new robot fault", async ({
+  page: p,
+}) => {
+  test.setTimeout(140000);
+  const { run, note, meter, act } = bench(p);
+  await note("Make it glow");
+  await run(
+    "lead:negative",
+    ">",
+    "guessLesson:0",
+    ">",
+    "lead:positive",
+    ">",
+    "lead:positive",
+    ">",
+    "simulateShort",
+    ">",
+    "guessLesson:1",
+  );
+  await expect(act("advance")).toHaveCount(0);
+  await run("guessLesson:0", ">", "@C4");
+  await expect(p.locator(".spot.strip")).toHaveCount(5);
+  await run(">", "@G4");
+  await note("Try another letter");
+  await run("@A4", ">", "guessLesson:0", ">", "@F10", ">", "@J13", ">");
+  await note("Can you see a wire?");
+  await run("guessLesson:0", ">", "C", ">", "black", "@B6", ">");
+  await p.reload();
+  await note("Listen for the path");
+  await run("red", "@D6");
+  await meter("CONNECTED");
+  await run(">", "red", "@G6");
+  await meter("OPEN");
+  await run(">", "guessLesson:1", ">");
+  await expect(p.locator(".target")).toHaveCount(0);
+  await run("black", "@J14", "red", "@F14");
+  await meter("CONNECTED");
+  await run(
+    ">",
+    "guessLesson:1",
+    ">",
+    "guessLesson:1",
+    ">",
+    "black",
+    "@-",
+    "red",
+    "@cathode",
+  );
+  await meter("OPEN");
+  await run(">", "@E13", "@C12");
+  await meter("CONNECTED");
+  await run(">", "power", ">", "guessLesson:0", ">");
+  await run("V", "power", ">", "black", "@-", "red", "@+");
+  await meter("5.00");
+  await run(">", "guessLesson:2", ">", "red", "@-", "black", "@+");
+  await meter("-5.00");
+  await run(">", "red", "@E3");
+  await meter("0.00");
+  await run(">", "guessLesson:1", ">", "showLesson");
+  await expect(p.locator("#message")).toContainText("0.00 mA");
+  await run(
+    ">",
+    "showLesson",
+    ">",
+    "@D2",
+    ">",
+    "guessLesson:0",
+    ">",
+    "resistance:330",
+  );
+  await expect(p.locator("#message")).toContainText("9.09 mA");
+  await run("resistance:1000");
+  await expect(p.locator("#message")).toContainText("3.00 mA");
+  await run(
+    ">",
+    "guessLesson:1",
+    ">",
+    "@+",
+    ">",
+    "@D7",
+    ">",
+    "@cathode",
+    ">",
+    "@E11",
+    ">",
+    "showLesson",
+    ">",
+    "@H6",
+    ">",
+    "guessLesson:1",
+    ">",
+  );
+  await note("Pocket radio");
+  await run("shop");
+  await expect(p.locator("#shelf")).toContainText("1 of 2 restored");
+});
+test("one-time fresh link, reload, backup restoration and manual restart", async ({
+  page: p,
+}) => {
+  const { run, note } = bench(p);
+  await run("settings", "replay", "finishPractice");
+  await note("The dark eye");
+  await p.goto("./start.html");
+  await note("Make it glow");
+  await run("lead:negative", ">");
+  await p.goto("./start.html");
+  await note("One wire loose");
+  await run("settings", "restore", "replace");
+  await note("The dark eye");
+  await run("settings", "fresh", "confirmFresh");
+  await note("Make it glow");
+  await run("shop");
+  await expect(p.locator("#shelf")).toContainText("0 of 2 restored");
+});
+test("lessons resume offline and can be demonstrated", async ({
+  page: p,
+  context,
+}) => {
+  const { run, note } = bench(p);
+  await run("lessons", "lesson:3", "showLesson", ">", "settings", "download");
+  await expect(p.locator("#status")).toContainText("Ready offline", {
+    timeout: 25000,
+  });
+  await context.setOffline(true);
+  await p.reload();
+  await note("Choose continuity");
+  await run("showLesson", ">", "showLesson", ">", "showLesson");
+  await note("CONNECTED!");
+  await run("lessons", "restartLesson");
+  await note("Can you see a wire?");
+});
+
+test("the playtest link can start from a previous release with a restored robot", async ({
+  page: p,
+}) => {
+  const { run, note } = bench(p);
+  await run(
+    "settings",
+    "replay",
+    "finishPractice",
+    "@E15",
+    "@E16",
+    "power",
+    "stamp",
+  );
+  await expect(p.locator("#shelf")).toContainText("1 of 2 restored");
+  // Simulate the recovery record left by a pre-course browser on close.
+  const download = p.waitForEvent("download");
+  await run("settings", "export");
+  const { readFile } = await import("node:fs/promises");
+  const legacy = JSON.parse(
+    await readFile(await (await download).path(), "utf8"),
+  );
+  delete legacy.course;
+  delete legacy.boards.lesson;
+  await p.evaluate(
+    (data) =>
+      localStorage.setItem("little-fixes:pending", JSON.stringify(data)),
+    legacy,
+  );
+  await p.goto("./start.html");
+  await note("Make it glow");
+  await run("shop");
+  await expect(p.locator("#shelf")).toContainText("0 of 2 restored");
+  await run("settings", "restore", "replace");
+  await expect(p.locator("#shelf")).toContainText("1 of 2 restored");
+  await run("job:robotLab");
+  await note("Free play");
+  await expect(p.locator("#note")).toContainText("4.41 mA");
+});

@@ -54,3 +54,19 @@ test("round trips all four comparison setups and rejects an invalid file", () =>
   s.boards.robot.parts[0].b = "A7";
   assert.throws(() => checked(s));
 });
+
+test("pre-lesson workshops keep the saved repair and sandbox", () => {
+  const legacy = JSON.parse(JSON.stringify(fresh()));
+  legacy.job = "robotLab";
+  legacy.done = ["robot"];
+  legacy.step = 4;
+  legacy.boards.robotLab.parts = example(true, true);
+  delete legacy.course;
+  delete legacy.boards.lesson;
+  const migrated = checked(legacy);
+  assert.deepEqual(migrated.boards.robotLab.parts, example(true, true));
+  assert.deepEqual(migrated.done, ["robot"]);
+  assert.equal(migrated.course.back, "robotLab");
+  assert.equal(migrated.job, "robotLab");
+  assert.equal(migrated.course.lesson, 1);
+});

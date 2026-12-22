@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const digest = (data) => createHash("sha256").update(data).digest("hex");
@@ -24,6 +24,7 @@ async function visit(directory) {
     }
   }
 }
+await copyFile("dist/index.html", "dist/start.html");
 await visit("");
 files.sort((a, b) => (a.path < b.path ? -1 : 1));
 for (const required of ["index.html", "manifest.webmanifest", "sw.js"]) {

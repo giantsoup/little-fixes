@@ -2,7 +2,13 @@
 
 [Open the workshop](https://giantsoup.github.io/little-fixes/)
 
-Learn to trace a circuit on a 170-point breadboard. Start with a guided lamp, repair a robot’s eye and build a radio indicator from its schematic. Stamp a working ticket to unlock a sandbox copy. The radio shelf also has an experiment about current and voltage.
+Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons introduce a closed loop, breadboard strips, continuity, a robot repair, voltage, LED polarity and resistance, and reading a schematic. Then build a radio indicator from its schematic. Stamp a working ticket to unlock a sandbox copy. The radio shelf also has an experiment about current and voltage.
+
+## Returning players
+
+Use **Lessons** to explore the new course while keeping your workshop. **Settings → Quick practice** opens the original short tutorial. **Settings → Start fresh** resets this browser after confirmation and keeps one previous workshop locally. Export before resetting again if you need to keep more than one backup.
+
+The dedicated `start.html` playtest link automatically starts fresh once per browser, backing up existing progress. Reopening it resumes the workshop. Use **Settings → Restore previous workshop** to recover the backup. The normal workshop URL keeps existing saves.
 
 ## Controls
 
@@ -10,7 +16,7 @@ Use landscape orientation on a tablet. A laptop mouse works too.
 
 - Choose a jumper or resistor and tap two contacts. For a jumper you can also drag between contacts. The four labeled terminals above the board are connection points.
 - Tap a plug to move that end or return the part to its bin. Drag the middle of a jumper to route it. Power must be off to edit.
-- Select a probe and tap a contact. The other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
+- Select a probe and tap a contact. Outside lessons the other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
 - Pinch with two fingers to zoom and pan. The fit button restores the full board. Open the book in the toolbar for help.
 
 ## Take it offline

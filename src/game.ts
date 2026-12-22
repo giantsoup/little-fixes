@@ -1,8 +1,15 @@
 import { solve, type Part } from "./circuit.ts";
 
 export type Job =
-  "practice" | "robot" | "radio" | "robotLab" | "radioLab" | "compare";
+  | "lesson"
+  | "practice"
+  | "robot"
+  | "radio"
+  | "robotLab"
+  | "radioLab"
+  | "compare";
 export const jobs: Job[] = [
+  "lesson",
   "practice",
   "robot",
   "radio",
@@ -11,7 +18,11 @@ export const jobs: Job[] = [
   "compare",
 ];
 export const kind = (j: Job) =>
-  j === "practice" ? "practice" : j.startsWith("robot") ? "robot" : "radio";
+  j === "practice" || j === "lesson"
+    ? "practice"
+    : j.startsWith("robot")
+      ? "robot"
+      : "radio";
 export type XY = { x: number; y: number };
 export const points: Record<string, XY> = {
   "+": { x: -17.78, y: -20.7 },
@@ -66,7 +77,7 @@ export function example(reverse = false, branch = false) {
   return parts;
 }
 export function board(job: Job) {
-  const parts = job === "radio" ? [] : example();
+  const parts = job === "radio" || job === "lesson" ? [] : example();
   if (job === "practice") parts.splice(4, 1);
   if (job === "robot") parts[4].b = "E15";
   return {
@@ -89,7 +100,24 @@ export function board(job: Job) {
   };
 }
 export type Board = ReturnType<typeof board>;
+export function newCourse() {
+  return {
+    lesson: 1,
+    step: 0,
+    completed: [] as number[],
+    back: "robot" as Job,
+    positive: true,
+    negative: false,
+    shorted: false,
+    hit: "",
+    guess: "",
+    prediction: "",
+    shown: false,
+  };
+}
+export type Course = ReturnType<typeof newCourse>;
 export type State = {
+  course: Course;
   version: 1;
   job: Job;
   returnJob: Job;
@@ -104,7 +132,8 @@ export type State = {
 export function fresh(): State {
   return {
     version: 1,
-    job: "practice",
+    job: "lesson",
+    course: newCourse(),
     returnJob: "robot",
     step: 0,
     shelf: false,
@@ -149,6 +178,36 @@ export function checked(input: unknown): State {
     [s.shelf, s.collapsed, s.mute, s.reduced].some(
       (x) => typeof x !== "boolean",
     )
+  )
+    bad();
+  // Older workshops keep their job, shelf, stamped repairs and all board snapshots.
+  if (!Object.hasOwn(s, "course")) {
+    if (s.job === "lesson" || s.returnJob === "lesson" || !s.boards) bad();
+    s.course = newCourse();
+    s.course.back = s.job;
+    s.boards.lesson = board("lesson");
+  }
+  const c = s.course;
+  if (
+    !c ||
+    !Number.isInteger(c.lesson) ||
+    c.lesson < 1 ||
+    c.lesson > 7 ||
+    !Number.isInteger(c.step) ||
+    c.step < 0 ||
+    c.step > 12 ||
+    !jobs.includes(c.back) ||
+    c.back === "lesson" ||
+    s.returnJob === "lesson" ||
+    !Array.isArray(c.completed) ||
+    c.completed.length > 7 ||
+    c.completed.some((n) => !Number.isInteger(n) || n < 1 || n > 7) ||
+    ![c.positive, c.negative, c.shorted, c.shown].every(
+      (v) => typeof v === "boolean",
+    ) ||
+    typeof c.hit !== "string" ||
+    !/^[A-Za-z0-9+-]{0,12}$/.test(c.hit) ||
+    ![c.guess, c.prediction].every((g) => ["", "0", "1", "2"].includes(g))
   )
     bad();
   for (const j of jobs) {

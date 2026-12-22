@@ -1,5 +1,7 @@
 import "./style.css";
-import { get, set, createStore } from "idb-keyval";
+import { lamp } from "./lamp";
+import { setupLesson, courseView, courseMenu, advanceLesson } from "./lessons";
+import { get, set, setMany, createStore } from "idb-keyval";
 import {
   board,
   checked,
@@ -35,7 +37,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 const dialog = $<HTMLDialogElement>("dialog"),
   main = document.querySelector("main")!;
 let s = fresh(),
-  b = s.boards.practice,
+  b = s.boards.lesson,
   res = solve(b.parts, false),
   render3D: ReturnType<typeof scene>;
 let selected = "",
@@ -62,6 +64,14 @@ const group = (id: string) =>
   isHole(id) ? (id[0] < "F" ? "T" : "B") + id.slice(1) : "";
 const partAt = (id: string) => b.parts.find((p) => p.a === id || p.b === id);
 const selectedPart = () => b.parts.find((p) => p.id === selected);
+let lessonView: ReturnType<typeof courseView> | undefined,
+  backup: State | undefined;
+const learning = () => s.job === "lesson";
+const at = (l: number, step?: number) =>
+  learning() &&
+  s.course.lesson === l &&
+  (step === undefined || s.course.step === step);
+const sceneJob = () => (at(4) ? "robot" : s.job);
 const practice = () => s.job === "practice";
 const compare = () => s.job === "compare";
 const free = () => s.job.endsWith("Lab");
@@ -175,15 +185,16 @@ function fit() {
 }
 function header() {
   $("nav").innerHTML =
-    btn("bench", "Bench", !s.shelf ? "on" : "", "Wrench") +
+    btn("lessons", "Lessons", learning() && !s.shelf ? "on" : "", "BookOpen") +
+    btn("bench", "Bench", !s.shelf && !learning() ? "on" : "", "Wrench") +
     btn("shop", "Workshop", s.shelf ? "on" : "", "Store");
   $("actions").innerHTML =
     '<span class="saved">' +
     icon("Check") +
     saved +
     "</span>" +
-    (!s.shelf
-      ? ib("undo", "Undo", "Undo2") +
+    (!s.shelf && !at(1)
+      ? (learning() ? "" : ib("undo", "Undo", "Undo2")) +
         ib("zoom", "Zoom board", "ZoomIn") +
         ib("fit", "Fit board", "Scan") +
         '<span class="separator"></span>'
@@ -289,7 +300,13 @@ function describe() {
 function instruction() {
   $("message").innerHTML =
     "<span>" +
-    describe() +
+    (lessonView
+      ? moving
+        ? "Choose the new hole for the blue plug."
+        : tool
+          ? "Touch a contact with the " + tool + " probe."
+          : lessonView.message
+      : describe()) +
     "</span>" +
     ((tool || first || moving) && !selectedPart()
       ? btn("cancel", "Cancel")
@@ -390,7 +407,7 @@ function shelf() {
   const robot = s.done.includes("robot"),
     radio = s.done.includes("radio");
   $("shelf").innerHTML = s.shelf
-    ? `<article><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("replay", "Practice", "soft", "BookOpen")}</article>` +
+    ? `<article><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}</article>` +
       (["robot", "radio"] as const)
         .map((k, i) => {
           const locked = i && !robot,
@@ -441,20 +458,34 @@ function update(persist = true) {
       s.step = 3;
     if (s.step === 3 && res.ledMA > 0.1) s.step = 4;
   }
-  main.className = (s.shelf ? "shop " : "") + (s.collapsed ? "closed" : "");
+  lessonView = learning() ? courseView(s, b, res) : undefined;
+  main.className =
+    (s.shelf ? "shop " : "") +
+    (learning()
+      ? "course lesson" + s.course.lesson
+      : s.collapsed
+        ? "closed"
+        : "");
+  const c = s.course;
+  $("lamp").innerHTML = at(1)
+    ? lamp(c.positive, c.negative, c.shorted, s.reduced)
+    : "";
+  if (lessonView) strip = group(lessonView.card.strip || "");
+  $("bench").inert = s.shelf;
   header();
   shelf();
   tools();
   instruction();
-  $("note").innerHTML = note(
-    s,
-    b,
-    pass(),
-    res.ledMA,
-    hints(),
-    reveal,
-    showDiagram,
-  );
+  if (lessonView) {
+    const { highlight, done } = lessonView.card;
+    if (!done && highlight)
+      $("tools")
+        .querySelector('[data-act="' + highlight + '"]')
+        ?.classList.add("cue");
+  }
+  $("note").innerHTML =
+    lessonView?.html ??
+    note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram);
   layout();
   if (persist) save();
 }
@@ -462,17 +493,18 @@ function layout() {
   const el = $("space"),
     w = el.clientWidth,
     h = el.clientHeight;
-  const scale = Math.min(w / 50, h / 55) * b.zoom;
+  const bare = at(2) || at(3);
+  const scale = Math.min(w / 50, h / (bare ? 41 : 55)) * b.zoom;
   const size = scale * 45;
   const x = w / 2 + b.x * scale,
-    y = h / 2 + 6.8 * scale + b.y * scale;
+    y = h / 2 + (bare ? 0 : 6.8) * scale + b.y * scale;
   Object.assign($("board").style, {
     width: size + "px",
     top: y + "px",
     left: x + "px",
     fontSize: Math.max(10, scale * 1.16) + "px",
   });
-  const k = kind(s.job),
+  const k = kind(sceneJob()),
     gw = scale * (k === "practice" ? 13 : k === "robot" ? 11 : 16);
   Object.assign($("gadget").style, {
     width: gw + "px",
@@ -507,7 +539,7 @@ function pos(x: number, y: number) {
   );
 }
 function markers() {
-  let targets: string[] = [];
+  let targets: string[] = lessonView?.card.targets ?? [];
   if (practice())
     targets = [
       ["E11"],
@@ -563,7 +595,7 @@ function local(p: XY) {
   };
 }
 function draw() {
-  render3D(b, s.job, res.ledMA, s.shelf, s.done);
+  render3D(b, sceneJob(), res.ledMA, s.shelf, s.done);
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
     const d = probe
@@ -605,47 +637,52 @@ function draw() {
       '" height="' +
       clip.height +
       '"/></clipPath></defs><g clip-path="url(#matclip)">';
-    for (const id of ["anode", "cathode"]) {
-      const p = screen(points[id]),
-        r = $("gadget").getBoundingClientRect();
-      svg += cord(
-        { x: r.x + r.width * (id === "anode" ? 0.28 : 0.72), y: r.bottom - 2 },
-        { x: p.x, y: p.y - $("board").clientWidth / 30 },
-        id === "anode" ? "#f66945" : "#17292d",
-      );
-    }
+    if ($("gadget").clientWidth)
+      for (const id of ["anode", "cathode"]) {
+        const p = screen(points[id]),
+          r = $("gadget").getBoundingClientRect();
+        svg += cord(
+          {
+            x: r.x + r.width * (id === "anode" ? 0.28 : 0.72),
+            y: r.bottom - 2,
+          },
+          { x: p.x, y: p.y - $("board").clientWidth / 30 },
+          id === "anode" ? "#f66945" : "#17292d",
+        );
+      }
     svg += "</g>";
-    for (const t of ["red", "black"] as const) {
-      const el = document.querySelector('[data-probe="' + t + '"]')!;
-      const a = center(el),
-        color = t === "red" ? "#ec4d36" : "#172126",
-        rect = $("meter").getBoundingClientRect();
-      svg += cord(
-        {
-          x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
-          y: rect.y + 0.88 * rect.height,
-        },
-        { x: a.x, y: a.y - 30 },
-        color,
-      );
-      if (!b[t]) continue;
-      const z = screen(points[b[t]]);
-      if (
-        z.x < clip.left ||
-        z.x > clip.right ||
-        z.y < clip.top ||
-        z.y > clip.bottom
-      )
-        continue;
-      svg +=
-        cord(
-          { x: a.x - 25, y: a.y },
-          { x: z.x + 57, y: z.y + 64 },
+    if ($("meter").clientWidth)
+      for (const t of ["red", "black"] as const) {
+        const el = document.querySelector('[data-probe="' + t + '"]')!;
+        const a = center(el),
+          color = t === "red" ? "#ec4d36" : "#172126",
+          rect = $("meter").getBoundingClientRect();
+        svg += cord(
+          {
+            x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
+            y: rect.y + 0.88 * rect.height,
+          },
+          { x: a.x, y: a.y - 30 },
           color,
-          true,
-        ) +
-        `<g transform="translate(${z.x},${z.y}) rotate(48)"><circle r="8" fill="none" stroke="#fff" stroke-width="5"/><circle r="8" fill="none" stroke="${color}" stroke-width="3"/><path d="M0 0H23" stroke="#a3b5b5" stroke-width="4"/><path d="M14 0L36 -6H88V6H36Z" fill="${color}"/><rect x="38" y="-10" width="5" height="20" rx="1" fill="${color}"/></g>`;
-    }
+        );
+        if (!b[t]) continue;
+        const z = screen(points[b[t]]);
+        if (
+          z.x < clip.left ||
+          z.x > clip.right ||
+          z.y < clip.top ||
+          z.y > clip.bottom
+        )
+          continue;
+        svg +=
+          cord(
+            { x: a.x - 25, y: a.y },
+            { x: z.x + 57, y: z.y + 64 },
+            color,
+            true,
+          ) +
+          `<g transform="translate(${z.x},${z.y}) rotate(48)"><circle r="8" fill="none" stroke="#fff" stroke-width="5"/><circle r="8" fill="none" stroke="${color}" stroke-width="3"/><path d="M0 0H23" stroke="#a3b5b5" stroke-width="4"/><path d="M14 0L36 -6H88V6H36Z" fill="${color}"/><rect x="38" y="-10" width="5" height="20" rx="1" fill="${color}"/></g>`;
+      }
   }
   $("leads").innerHTML = svg;
 }
@@ -664,14 +701,14 @@ function modalShow(title: string, content: string, mode = "") {
 function settings() {
   modalShow(
     "Workshop settings",
-    `<p class="small">${saved} · Little Fixes 0.1</p>
+    `<p class="small">${saved} · Little Fixes 0.2</p>
  <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
  <div class="rule"></div><h3>Offline play</h3>
  <p class="small">In Safari, tap Share → Add to Home Screen. Enable Open as Web App. Open the new icon and download here before you travel.</p>
  <p id="status" role="status"></p><div class="row">${btn("download", "Download for offline play", "dark", "Download")}${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}</div>
  <div class="rule"></div><h3>Transfer your progress</h3><p class="small">Safari and the Home Screen app use separate saves. Export here, then import the file in the other app.</p>
  <div class="row">${btn("export", "Export save", "", "Download")}${btn("import", "Import save", "", "Upload")}</div><div class="rule"></div>
- <div class="row">${btn("replay", "Replay practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}</div>`,
+ <div class="row">${btn("replay", "Quick practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}</div><div class="row">${btn("fresh", "Start fresh", "warn")}${backup ? btn("restore", "Restore previous workshop") : ""}</div>`,
     "settings",
   );
   offlineStatus();
@@ -708,7 +745,7 @@ function calc() {
   input.dispatchEvent(new Event("input"));
 }
 function replay() {
-  if (!practice() && !free() && !compare()) s.returnJob = s.job;
+  if (!learning() && !practice() && !free() && !compare()) s.returnJob = s.job;
   s.step = 0;
   s.boards.practice = board("practice");
   changeJob("practice");
@@ -758,7 +795,7 @@ function togglePower() {
 function attach(t: "red" | "black", id: string) {
   b[t] = id;
   clearTools();
-  if (!b.red || !b.black) tool = t === "red" ? "black" : "red";
+  if (!learning() && (!b.red || !b.black)) tool = t === "red" ? "black" : "red";
   update();
   if (
     b.mode === "C" &&
@@ -770,6 +807,7 @@ function attach(t: "red" | "black", id: string) {
     beep(940, 0.28);
 }
 function allowEdit() {
+  if (learning()) return at(4, 2) && !lessonView?.card.done;
   if (b.power) {
     toast("Switch the 5 V supply off before rewiring.");
     return false;
@@ -796,6 +834,13 @@ function commit() {
 function place(a: string, z: string) {
   if (!allowEdit()) return;
   const p = moving ? selectedPart() : undefined;
+  if (learning() && (p?.id !== "j" || moving !== "E13" || group(z) !== "T12")) {
+    clearTools();
+    update();
+    return toast(
+      "Follow LED − to its strip. Move the loose end of the blue jumper there.",
+    );
+  }
   const rest = p ? b.parts.filter((q) => q !== p) : b.parts;
   const v = p ? p.ohms : Number(tool) || undefined;
   const why = fits(rest, a, z, v);
@@ -820,8 +865,30 @@ function place(a: string, z: string) {
     p.bend = 0;
   } else b.parts.push(edge(crypto.randomUUID(), a, z, v));
   commit();
+  if (at(4, 2) && res.continuity("cathode", "-")) beep(940, 0.28);
 }
 function contact(id: string) {
+  if (learning()) {
+    if (lessonView?.card.done) return;
+    if (at(2) || at(6) || at(7)) {
+      s.course.hit = id;
+      return update();
+    }
+    if (at(3, 2) && tool === "red")
+      return toast(
+        "Place black first so you can keep it still for the next two readings.",
+      );
+    if (!at(4, 2) && (!probeStep() || !["red", "black"].includes(tool)))
+      return toast(
+        probeStep()
+          ? "Choose a probe below the meter first."
+          : "Follow the step in the notebook.",
+      );
+    if (at(4, 2) && !moving && id !== "E13")
+      return toast(
+        "Find the blue plug that doesn’t share a strip with a black lead.",
+      );
+  }
   if (tool === "red" || tool === "black") return attach(tool, id);
   if (practice() && s.step === 0 && group(id) !== "T11")
     return toast("Find E11, the orange ring on the fifth row.");
@@ -886,14 +953,143 @@ function remove() {
   b.parts = b.parts.filter((p) => p.id !== selected);
   commit();
 }
+function probeStep() {
+  return (
+    !lessonView?.card.done &&
+    (at(3, 2) ||
+      at(3, 3) ||
+      at(3, 4) ||
+      at(3, 6) ||
+      at(4, 1) ||
+      at(5, 1) ||
+      at(5, 3) ||
+      at(5, 4))
+  );
+}
+async function restartWorkshop() {
+  if (!store)
+    return toast(
+      "Storage is unavailable. Export your workshop before starting over.",
+    );
+  try {
+    await write;
+    const next = fresh();
+    next.mute = s.mute;
+    next.reduced = s.reduced;
+    await setMany(
+      [
+        ["previousWorkshop", s],
+        ["startedCourse02", true],
+        ["workshop", next],
+      ],
+      store,
+    );
+    backup = s;
+    s = next;
+    dialog.close();
+    changeJob("lesson");
+  } catch {
+    toast("Couldn’t back up this workshop. No progress was reset.");
+  }
+}
 function action(act: string) {
   const [k, v] = act.split(":");
+  const c = s.course,
+    card = lessonView?.card;
+  if (learning()) {
+    if (["red", "black"].includes(k) && !probeStep())
+      return toast("Follow the current lesson step.");
+    if (
+      ["C", "V", "dial"].includes(k) &&
+      ((!at(3, 1) && !at(5, 0)) || card?.done)
+    )
+      return toast("The meter is set for this exercise.");
+    if (
+      k === "power" &&
+      ((!at(4, 3) && !at(5, 0)) || card?.done || b.mode === "C")
+    )
+      return toast(
+        at(5, 0)
+          ? "Select V ⎓ before switching on."
+          : "Power is set for this exercise.",
+      );
+  }
   switch (k) {
+    case "fresh":
+      return modalShow(
+        "Start from Lesson 1?",
+        "<p>Your shelf and workbench will start empty. This workshop will replace the previous backup. You can restore it in Settings.</p>" +
+          btn("close", "Cancel") +
+          btn("confirmFresh", "Start fresh", "orange"),
+      );
+    case "confirmFresh":
+      return void restartWorkshop();
+    case "restore":
+      if (!backup) return;
+      prior = checked(structuredClone(backup));
+      return modalShow(
+        "Restore previous workshop?",
+        "<p>Replace current progress with your backup of " +
+          prior.done.length +
+          " restored gadgets. Export first to keep both.</p>" +
+          btn("export", "Export save") +
+          btn("close", "Cancel") +
+          btn("replace", "Restore", "orange"),
+      );
+    case "lessons":
+      return modalShow("Lessons", courseMenu(s));
+    case "exitLesson":
+      dialog.close();
+      return changeJob(learning() ? c.back : s.job);
+    case "restartLesson":
+    case "resumeLesson":
+    case "lesson":
+      dialog.close();
+      if (k !== "resumeLesson")
+        setupLesson(s, k === "lesson" ? Number(v) : c.lesson);
+      else if (!learning()) c.back = s.job;
+      return changeJob("lesson");
+    case "lead":
+      if (!at(1) || ![0, 2, 3].includes(c.step))
+        return toast("Use the notebook to continue.");
+      if (v === "positive") c.positive = !c.positive;
+      else c.negative = !c.negative;
+      beep(c.positive && c.negative ? 630 : 310);
+      break;
+    case "simulateShort":
+      c.shorted = true;
+      beep(95, 0.3);
+      break;
+    case "guessLesson":
+      c.guess = v;
+      break;
+    case "lessonHint":
+      b.hint = (b.hint + 1) % 4;
+      break;
+    case "resistance": {
+      const p = b.parts.find((p) => p.id === "r");
+      if (p) p.ohms = Number(v);
+      if (v === "330") c.hit = "tried";
+      beep();
+      break;
+    }
+    case "showLesson":
+      if (!card) return;
+      clearTools();
+      card.demo();
+      c.shown = !card.controls?.includes("showLesson");
+      beep();
+      break;
+    case "advance":
+      if (!lessonView?.card.done) return;
+      $("note").scrollTop = 0;
+      return changeJob(advanceLesson(s, lessonView.last));
     case "shop":
       if (!s.shelf) workshop();
       return;
     case "bench":
       if (s.shelf) workshop();
+      else if (learning()) return changeJob(c.back);
       return;
     case "collapse":
       s.collapsed = !s.collapsed;
@@ -1069,6 +1265,11 @@ function nearest(q: XY) {
   let best = "",
     d = Infinity;
   for (const [id, v] of Object.entries(points)) {
+    if (
+      !isHole(id) &&
+      (at(2) || at(3) || (at(5) && ["anode", "cathode"].includes(id)))
+    )
+      continue;
     const len = dist(v, p);
     if (len < d && len < (isHole(id) ? 1.82 : 3.1)) {
       d = len;
@@ -1177,10 +1378,16 @@ document.addEventListener("pointerdown", (e) => {
   }
   if (pinch || fingers.size > 1) return;
   const btn = el.closest<HTMLElement>("[data-bin],[data-probe]");
-  const part = !tool && !practice() && !compare() ? matchMid(q) : undefined;
+  const part =
+    !tool && !learning() && !practice() && !compare() ? matchMid(q) : undefined;
   drag = {
     start: q,
-    origin: btn || part ? "" : nearest(q),
+    origin:
+      btn || part
+        ? ""
+        : (at(6, 2) || at(7, 1)) && matchMid(q)?.ohms
+          ? "D2"
+          : nearest(q),
     bin: btn?.dataset.bin || "",
     probe: btn?.dataset.probe || "",
     part,
@@ -1317,6 +1524,7 @@ document.addEventListener("pointerup", (e) => {
     return;
   }
   if (d.bin && !allowEdit()) return;
+  if (d.probe && learning() && !probeStep()) return;
   if (d.probe || d.bin) {
     clearTools();
     tool = d.probe || d.bin;
@@ -1333,6 +1541,7 @@ document.addEventListener("pointerup", (e) => {
     contact(id);
     return;
   }
+  if (learning() && !at(4, 2)) return contact(id);
   if (!d.origin) return;
   if (p && !tool && !practice() && allowEdit()) {
     selected = p.id;
@@ -1413,15 +1622,36 @@ async function start() {
     const prior = recovery
       ? JSON.parse(recovery)
       : await get("workshop", store);
-    if (prior) {
-      s = checked(prior);
-      b = s.boards[s.job];
-    } else s.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prior) s = checked(prior);
+    else s.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    backup = await get("previousWorkshop", store);
+    if (location.pathname.endsWith("/start.html")) {
+      if (!(await get("startedCourse02", store))) {
+        if (prior) backup = s;
+        const next = fresh();
+        next.reduced = s.reduced;
+        next.mute = s.mute;
+        await setMany(
+          [
+            ["previousWorkshop", backup],
+            ["startedCourse02", true],
+            ["workshop", next],
+          ],
+          store,
+        );
+        s = next;
+        try {
+          localStorage.removeItem("little-fixes:pending");
+        } catch {}
+      }
+      // Keep this launch path on reload even if an older offline worker still owns the root.
+    }
   } catch {
     saved = "Session only";
     store = undefined;
     toast("Could not read the workshop. Export changes before closing.");
   }
+  b = s.boards[s.job];
   $("loading").textContent = "Preparing the 3D bench…";
   const canvas = $<HTMLCanvasElement>("scene");
   canvas.addEventListener("webglcontextlost", (e) => {

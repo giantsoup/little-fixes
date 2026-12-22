@@ -96,6 +96,8 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("./");
   await expect(page.locator("#boot")).toBeHidden({ timeout: 15000 });
+  await ui(page).touch("settings");
+  await ui(page).touch("replay");
 });
 test("practice, repair, rebuild, comparison and sandbox", async ({
   page: p,
@@ -207,13 +209,11 @@ test("export, restore in another browser context and reject damaged data", async
   await ui2.touch("replace");
   await ui2.step("The dark eye");
   await ui2.touch("settings");
-  await dest
-    .locator("#file")
-    .setInputFiles({
-      name: "bad.json",
-      mimeType: "application/json",
-      buffer: Buffer.from('{"version":9}'),
-    });
+  await dest.locator("#file").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"version":9}'),
+  });
   await expect(dest.locator("#dialog")).toContainText("Unknown save format");
   await dest.reload();
   await ui2.step("The dark eye");

@@ -134,7 +134,7 @@ export function schematic(b: Board, radio: boolean, compare = false) {
  <g stroke="#244443" stroke-width="2" stroke-linejoin="round" fill="none">
  <path d="M24 60V39h28m50 0h36m50 0h32v50H24V70m-10-10h20m-15 10h10"/>
  <g transform="translate(77,39)">${b.reverse ? led : r}</g><g transform="translate(163,39)">${b.reverse ? r : led}</g>
- ${b.branch ? '<path d="M120 39v46m0 8v27h20m50 0h30V89"/><g transform="translate(165,120)">' + r + "</g>" : ""}
+ ${b.branch ? '<path d="M120 39v45a5 5 0 0 1 0 10v26h20m50 0h30V89"/><circle cx="220" cy="89" r="4" fill="#244443"/><g transform="translate(165,120)">' + r + "</g>" : ""}
  <circle cx="24" cy="39" r="3" fill="#ff7143"/><circle cx="220" cy="89" r="3" fill="#25413b"/>
  ${compare ? '<circle cx="120" cy="39" r="3" fill="#ff7143"/>' : ""}</g>
  <g font-family="Space Mono" font-size="12" text-anchor="middle" fill="#29443f">
@@ -208,7 +208,7 @@ export function note(
   if (compare) {
     const i = Number(b.reverse) + 2 * Number(b.branch);
     html +=
-      '<h2>Same light?</h2><p class="small">Does moving the resistor change the brightness? Pick an order, turn on power and compare. M is the middle junction.</p>' +
+      '<h2>Same light?</h2><p class="small">Does moving the resistor change the brightness? Pick an order, turn on power and compare. M is the point between the parts.</p><details><summary>Reading branches</summary><p class="small">With the branch off, current has one path through both parts in series. Switch it on to add a second path from M to 0 V. Current splits at the dot and rejoins at the return. A dot joins wires. Where one line hops over another without a dot, they cross without connecting.</p></details>' +
       schematic(b, false, true);
     html +=
       '<div class="row">' +
@@ -275,7 +275,7 @@ export function note(
     html +=
       "<p>" +
       (radio
-        ? "Rebuild the missing power light. Aim for 4–5 mA, then measure the voltage across your resistor."
+        ? "Rebuild the power light for 4–5 mA. Pick a part below and tap its two endpoints. Turn on power, select V and put one probe at each end of the resistor."
         : "“He used to wink when I turned him on.” Find the misplaced jumper and get the eye glowing.") +
       "</p>";
   html +=

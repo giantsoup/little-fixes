@@ -29,11 +29,10 @@ try {
       });
     });
     async function record(mode) {
-      await p.locator('#board [data-contact="E11"]').tap();
-      await p.locator('[data-contact="E11"]').tap();
+      await p.locator('[data-act="lead:negative"]').tap();
       await p
         .locator("#message")
-        .getByText(/choose the second contact/)
+        .getByText(/Bulb on/)
         .waitFor({ timeout: 5000 });
       results.push({
         mode,
@@ -57,10 +56,11 @@ try {
     await record("cold");
     if (i === 4) {
       await p.reload();
-      await p.locator('[data-contact="E11"]').tap();
+      await p.locator('[data-act="lead:negative"]').tap();
+      await p.locator('[data-act="lead:negative"]').tap();
       await p
         .locator("#message")
-        .getByText(/choose the second contact/)
+        .getByText(/Bulb on/)
         .waitFor({ timeout: 5000 });
       results.push({
         mode: "warm",

@@ -1,0 +1,795 @@
+import {
+  board,
+  edge,
+  example,
+  isHole,
+  nameOf,
+  newCourse,
+  type State,
+  type Board,
+} from "./game";
+import { solve, type Result } from "./circuit";
+import { btn, schematic } from "./ui";
+
+export const titles = [
+  "Make a light turn on",
+  "Inside a breadboard",
+  "Meet your multimeter",
+  "Repair the robot",
+  "Measuring voltage",
+  "LEDs and resistors",
+  "Reading schematics",
+];
+export const subtitles = [
+  "Follow the path back to a battery",
+  "Find the hidden metal strips",
+  "Test a connection with two probes",
+  "Find a break, then prove the repair",
+  "Compare two points and swap the probes",
+  "Change direction, current and brightness",
+  "Match a drawing to a real circuit",
+];
+export function setupLesson(s: State, lesson: number) {
+  const c = s.course;
+  if (s.job !== "lesson") c.back = s.job;
+  s.course = { ...newCourse(), lesson, completed: c.completed, back: c.back };
+  const b = (s.boards.lesson = board("lesson"));
+  if (lesson === 3) b.mode = "V";
+  if (lesson === 4) b.parts = robotFault();
+  if (lesson === 5) b.parts = [edge("s", "+", "A3"), edge("g", "-", "A15")];
+  if (lesson >= 6) {
+    b.parts = example();
+    b.power = true;
+    b.mode = "V";
+  }
+}
+function robotFault() {
+  return [
+    edge("s", "+", "A3"),
+    edge("r", "D3", "D8", 680),
+    edge("a", "anode", "A8"),
+    edge("c", "cathode", "A12"),
+    edge("j", "E13", "E16"),
+    edge("g", "-", "A16"),
+  ];
+}
+function flip(b: Board) {
+  const a = b.parts.find((p) => p.id === "a"),
+    k = b.parts.find((p) => p.id === "c");
+  if (!a || !k) return;
+  [a.b, k.b] = [k.b, a.b];
+}
+function rearrange(b: Board) {
+  b.parts = [
+    edge("s", "+", "J1"),
+    edge("r", "G1", "G6", 680),
+    edge("a", "anode", "J6"),
+    edge("c", "cathode", "J10"),
+    edge("j", "H10", "H15"),
+    edge("g", "-", "J15"),
+  ];
+}
+export function courseMenu(s: State) {
+  return (
+    "<p>Choose a lesson to start or replay. Your repair tickets stay saved.</p>" +
+    titles
+      .map((t, i) => {
+        const active = i + 1 === s.course.lesson;
+        return btn(
+          active ? "resumeLesson" : "lesson:" + (i + 1),
+          "<b>" +
+            (i + 1) +
+            "</b><span>" +
+            t +
+            "<small>" +
+            subtitles[i] +
+            "</small></span>",
+          "courseLink " + (active ? "current" : ""),
+          s.course.completed.includes(i + 1) ? "Check" : undefined,
+        );
+      })
+      .join("") +
+    btn("restartLesson", "Restart current lesson", "under wide", "RotateCcw") +
+    btn("exitLesson", "Go to workbench", "soft wide", "Wrench")
+  );
+}
+
+type Card = {
+  title: string;
+  why: string;
+  task: string;
+  success: string;
+  done: boolean;
+  demo: () => void;
+  targets?: string[];
+  strip?: string;
+  highlight?: string;
+  options?: string[];
+  answer?: number;
+  controls?: string;
+  diagram?: string;
+  fail?: string;
+};
+export function courseView(s: State, b: Board, r: Result) {
+  const c = s.course,
+    l = c.lesson;
+  const take = (id: string) => () => {
+    c.hit = id;
+  };
+  const hit = (id: string) => c.hit === id;
+  const quiz = (
+    title: string,
+    why: string,
+    task: string,
+    options: string[],
+    answer: number,
+    success: string,
+  ): Card => ({
+    title,
+    why,
+    task,
+    options,
+    answer,
+    success,
+    done: c.guess === String(answer),
+    demo: () => {
+      c.guess = String(answer);
+    },
+  });
+  const prediction = (
+    title: string,
+    why: string,
+    task: string,
+    options: string[],
+    answer: number,
+    success: string,
+  ): Card => ({
+    ...quiz(title, why, task, options, answer, success),
+    done: c.guess !== "",
+  });
+  const pair = (a: string, z: string) => () => {
+    b.black = a;
+    b.red = z;
+  };
+  const connected = (a: string, z: string) =>
+    !!b.red &&
+    !!b.black &&
+    b.mode === "C" &&
+    !b.power &&
+    ((r.continuity(a, b.red) && r.continuity(z, b.black)) ||
+      (r.continuity(z, b.red) && r.continuity(a, b.black)));
+  const empty = solve([], false);
+  const same = (id: string) =>
+    c.hit !== id && isHole(c.hit) && empty.continuity(c.hit, id);
+  const lampOn = c.positive && c.negative && !c.shorted;
+  const volts =
+    b.power && b.mode === "V" && b.red && b.black
+      ? r.voltage(b.red, b.black)
+      : null;
+  const current = r.ledMA.toFixed(2) + " mA";
+  let pages: Card[] = [];
+  if (l === 1) {
+    pages = [
+      {
+        title: "Make it glow",
+        why: "A battery has two ends, marked + and −. A bulb lights when electric charge has a complete path through it and back to the battery. That flow is called <b>current</b>.",
+        task: "Tap the loose blue plug to close the loop.",
+        done: lampOn,
+        success:
+          "The bulb lights. Trace the arrows from + through the bulb and back to −. This complete path is a circuit.",
+        demo: () => {
+          c.positive = c.negative = true;
+        },
+      },
+      prediction(
+        "One wire loose",
+        "The blue wire is the return path. The orange wire connects the other side of the bulb.",
+        "What if you unplug only the orange wire?",
+        ["It stays lit", "It goes dark"],
+        1,
+        "Keep your prediction in mind. Now test it.",
+      ),
+      {
+        title: "Break the loop",
+        why: "The battery still has voltage, an electrical push between its ends. Current needs a complete path.",
+        task: "Tap the orange plug to disconnect it. Leave blue attached.",
+        done: !c.positive && c.negative,
+        success:
+          "The bulb went dark. A gap anywhere stops the current. We call this an <b>open circuit</b>.",
+        demo: () => {
+          c.positive = false;
+          c.negative = true;
+        },
+      },
+      {
+        title: "Try both sides",
+        why: "You can break the path at either end. Try the blue plug as well and watch the bulb.",
+        task: "Reconnect both plugs to light the bulb again.",
+        done: lampOn,
+        success:
+          "Both ends matter. Electricity needs a path back, even if the battery still has voltage.",
+        demo: () => {
+          c.negative = c.positive = true;
+        },
+      },
+      {
+        title: "A shortcut",
+        why: "A direct path between battery terminals can let far too much current flow. This is a <b>short circuit</b>. Our simulation has a protective switch.",
+        task: "Run the simulated short and watch the switch.",
+        controls: btn("simulateShort", "Simulate a short", "dark wide"),
+        done: c.shorted,
+        success:
+          "The switch tripped and stopped the current. An open circuit has a gap. A short has an unwanted, very easy path.",
+        demo: () => {
+          c.shorted = true;
+        },
+      },
+      quiz(
+        "What happened?",
+        "Two different faults can leave the same bulb dark.",
+        "A wire falls out and leaves a gap. What would you call this?",
+        ["An open circuit", "A short circuit"],
+        0,
+        "A gap breaks the loop. Next you’ll find connections hidden inside a board.",
+      ),
+    ];
+  } else if (l === 2) {
+    pages = [
+      {
+        title: "What’s under a hole?",
+        why: "A <b>breadboard</b> holds parts and connects their metal legs. Find a hole by its row letter and column number, just like a spreadsheet.",
+        task: "Tap C4, where row C meets column 4.",
+        targets: ["C4"],
+        done: hit("C4"),
+        strip: hit("C4") ? "C4" : "",
+        success:
+          "The five green holes share one metal strip underneath. Plugging into any of them reaches the same point.",
+        demo: take("C4"),
+      },
+      {
+        title: "Find a neighbor",
+        why: "A4 through E4 share a strip. A hole right beside C4 can be on a different strip.",
+        task: "Tap another hole connected to C4.",
+        targets: ["C4"],
+        done: same("C4"),
+        strip: same("C4") ? "C4" : "",
+        fail: c.hit
+          ? "Try another letter in the same column, above the gap."
+          : "",
+        success:
+          "Those two holes are already joined. No wire is needed between them.",
+        demo: take("A4"),
+      },
+      prediction(
+        "Across the valley",
+        "Look at the channel running across the center. E10 and F10 are in the same column on opposite sides.",
+        "Do E10 and F10 share a strip?",
+        ["Yes", "No"],
+        1,
+        "Test your prediction by looking underneath.",
+      ),
+      {
+        title: "Reveal the gap",
+        why: "Two holes can look close together yet have no metal joining them.",
+        task: "Tap F10 to reveal its strip. Look at E10 above the gap.",
+        targets: ["E10", "F10"],
+        strip: hit("F10") ? "F10" : "",
+        done: hit("F10"),
+        success:
+          "F10 through J10 are joined. The gap separates them from A10 through E10. A short wire called a <b>jumper</b> can bridge separate strips.",
+        demo: take("F10"),
+      },
+      {
+        title: "Your turn",
+        why: "Each number has two separate groups of five holes. The metal is hidden again.",
+        task: "Find a different hole connected to H13.",
+        done: same("H13"),
+        strip: same("H13") ? "H13" : "",
+        fail: c.hit
+          ? "Check the number and which side of the gap you’re on."
+          : "",
+        success:
+          "That’s the same lower strip. Now let’s find a way to check it without seeing inside.",
+        demo: take("J13"),
+      },
+    ];
+  } else if (l === 3) {
+    pages = [
+      {
+        title: "Can you see a wire?",
+        why: "Is there a metal path between B6 and D6? You can’t see inside a real board. A <b>multimeter</b> is a tool for asking questions like this.",
+        task: "Make a prediction before testing the two holes.",
+        options: ["They connect", "They’re separate"],
+        done: c.guess !== "",
+        targets: ["B6", "D6"],
+        success: "Let’s use the meter to find out.",
+        demo: () => {
+          c.guess = "0";
+        },
+      },
+      {
+        title: "Choose continuity",
+        why: "Our meter has two modes. <b>Continuity</b> asks whether two points have a direct path between them. The meter sends its own tiny test current, so we leave the board’s power off.",
+        task: "On the yellow meter, tap Ω ))) to select continuity.",
+        highlight: "C",
+        done: b.mode === "C",
+        success:
+          "Now the meter is listening for a connection. A beep and CONNECTED mean a direct path. OL and OPEN mean there isn’t one.",
+        demo: () => {
+          b.mode = "C";
+        },
+      },
+      {
+        title: "Place a probe",
+        why: "The pointed ends below the meter are <b>probes</b>. Touch one to each place you want to compare. In this game they stay where you put them.",
+        task: "Tap Black below the meter, then tap B6.",
+        targets: ["B6"],
+        highlight: "black",
+        done: b.black === "B6",
+        success:
+          "The black tip stays on B6. With only one tip down there’s no pair of points to test yet.",
+        demo: () => {
+          b.black = "B6";
+        },
+      },
+      {
+        title: "Listen for the path",
+        why: "The red probe is the other end of the test. Leave black at B6.",
+        task: "Tap Red, then D6. Look at the meter display.",
+        targets: ["D6"],
+        highlight: "red",
+        done: b.black === "B6" && b.red === "D6" && connected("B6", "D6"),
+        strip: b.red === "D6" ? "D6" : "",
+        success:
+          "CONNECTED! In this model 0 Ω means almost no resistance. The beep confirms a metal path through the strip.",
+        demo: pair("B6", "D6"),
+      },
+      {
+        title: "Find a break",
+        why: "Keep one tip still while checking different spots. This lets you change just one thing at a time.",
+        task: "Leave black on B6. Move red to G6, across the gap.",
+        targets: ["G6"],
+        highlight: "red",
+        done: b.black === "B6" && b.red === "G6" && connected("B6", "G6"),
+        success:
+          "OL means open here. No continuous metal path crosses that gap. Silence and OPEN are useful information too.",
+        demo: pair("B6", "G6"),
+      },
+      prediction(
+        "A blind test",
+        "Try a pair without highlights. Think about the groups of five holes.",
+        "Will F14 and J14 give a beep?",
+        ["Beep", "No beep"],
+        0,
+        "Try the two probes and compare the reading with your prediction.",
+      ),
+      {
+        title: "Check your prediction",
+        why: "Touch both ends of the path you want to check. The order of the colors doesn’t matter for continuity.",
+        task: "Test F14 and J14 with the two probes.",
+        done:
+          [b.red, b.black].includes("F14") &&
+          [b.red, b.black].includes("J14") &&
+          connected("F14", "J14"),
+        success:
+          "The meter beeps. Both holes touch one strip. This tells you about the path between those two tips only.",
+        demo: pair("F14", "J14"),
+      },
+      quiz(
+        "What did you prove?",
+        "A beep is evidence you can use to narrow down a fault.",
+        "What can a continuity beep tell you?",
+        ["The entire gadget works", "These points are joined"],
+        1,
+        "You have a way to check one piece of a circuit at a time.",
+      ),
+    ];
+  } else if (l === 4) {
+    const link = r.continuity("cathode", "-");
+    const tested =
+      [b.red, b.black].includes("cathode") &&
+      [b.red, b.black].includes("-") &&
+      connected("cathode", "-");
+    const hints = [
+      "Follow the path from LED − toward 0 V. Where should the blue jumper meet it?",
+      "LED − reaches column 12. Check the number of the blue jumper’s left plug.",
+      "Tap the blue plug at E13, then tap E12. Or drag from E13 to E12.",
+    ];
+    pages = [
+      prediction(
+        "The robot is back",
+        "The robot’s eye is a small light called an LED. Its <b>LED −</b> lead needs a return path to the supply’s <b>0 V</b> terminal. The blue jumper should join them.",
+        "The eye stayed dark. What do you expect when testing the return path?",
+        ["A beep", "An open reading"],
+        1,
+        "An open reading would locate a gap. A beep would tell us to investigate elsewhere.",
+      ),
+      {
+        title: "Test the return",
+        why: "Test from one end of the suspected path to the other. The meter is set to continuity and the supply is off.",
+        task: "Tap Black, then 0 V above the board. Tap Red, then LED −.",
+        done: tested && !link,
+        success:
+          "OPEN. You’ve located a break between LED − and 0 V. The wire may look close enough, but only the right strip will connect it.",
+        demo: pair("-", "cathode"),
+      },
+      {
+        title: "Close the gap",
+        why: "Each blue plug needs to share a strip with a black lead. The probes can stay in place while you move a plug. Listen for the beep.",
+        task: "Move one end of the blue jumper to restore the return path.",
+        controls:
+          btn(
+            "lessonHint",
+            b.hint === 3 ? "Hide hint" : b.hint ? "Another hint" : "Get a hint",
+            "soft wide",
+          ) + (b.hint ? '<p class="small">' + hints[b.hint - 1] + "</p>" : ""),
+        targets: b.hint === 3 ? ["E13", "E12"] : [],
+        done: link && tested,
+        fail: link && !tested ? "Test LED − and 0 V again." : "",
+        success:
+          "CONNECTED. Your change restored the return path. The next test is whether the eye actually lights.",
+        demo: () => {
+          b.parts = robotFault();
+          b.parts[4].a = "E12";
+          pair("-", "cathode")();
+        },
+      },
+      {
+        title: "Test the repair",
+        why: "Remove the probes before switching on. We’ll put them away for you. Now the battery can drive current through the whole loop.",
+        task: "Switch on the 5 V supply above the meter.",
+        highlight: "power",
+        done: b.power && r.ledMA > 0,
+        success:
+          "The robot can see again! You used a reading to find a break, fixed the path and tested the outcome.",
+        demo: () => {
+          b.power = true;
+        },
+      },
+      quiz(
+        "Why did it work?",
+        "Before the repair you saw OPEN. After moving one plug, you saw CONNECTED.",
+        "What made the eye light up?",
+        ["The plug shared the return strip", "The probe powered the light"],
+        0,
+        "The supply drives the light. The meter helped you check its path.",
+      ),
+    ];
+  } else if (l === 5) {
+    const v = (n: number) => volts != null && Math.abs(volts - n) < 0.001;
+    pages = [
+      {
+        title: "A different question",
+        why: "<b>Voltage</b> measures the electrical push between two points. The supply marks one end 0 V as our reference. The other is 5 volts higher. No current needs to flow through a lamp for that difference to exist.",
+        task: "Select V ⎓ on the meter, then turn the 5 V supply on.",
+        highlight: b.mode === "C" ? "V" : "power",
+        done: b.mode === "V" && b.power,
+        success:
+          "Now the meter measures a difference. The number it shows is the voltage at red minus the voltage at black.",
+        demo: () => {
+          b.mode = "V";
+          b.power = true;
+        },
+      },
+      {
+        title: "Set a reference",
+        why: "The black probe gives you a starting point, like zero on a ruler. The red probe marks the point you want to compare with it.",
+        task: "Set black on 0 V and red on +5 V.",
+        targets: ["-", "+"],
+        highlight: b.black === "-" ? "red" : "black",
+        done: v(5) && b.black === "-" && b.red === "+",
+        success:
+          "5.00 V. Red is 5 volts higher than black. You’ve measured the supply itself.",
+        demo: pair("-", "+"),
+      },
+      prediction(
+        "Reverse the probes",
+        "The battery stays the same. Only your point of view changes.",
+        "What will you see with red on 0 V and black on +5 V?",
+        ["+5 V", "0 V", "−5 V"],
+        2,
+        "Try it. Watch for a minus sign.",
+      ),
+      {
+        title: "A negative reading",
+        why: "A negative number can be a perfectly good measurement. Tap a probe below the meter to move that tip.",
+        task: "Move red to 0 V and black to +5 V.",
+        done: v(-5) && b.black === "+" && b.red === "-",
+        success:
+          "−5.00 V means red is 5 volts lower than black. The supply hasn’t changed direction. You swapped the reference.",
+        demo: pair("+", "-"),
+      },
+      {
+        title: "Follow the wire",
+        why: "The +5 V wire lands on A3. Every point on that strip has the same voltage in our model.",
+        task: "Keep black on +5 V. Pick a different point on the board that will give 0 V with red.",
+        done: v(0) && b.black === "+" && isHole(b.red),
+        success:
+          "Both points are at +5 V relative to the supply’s 0 V terminal. Their difference is zero even though the supply is on.",
+        demo: pair("+", "E3"),
+      },
+      quiz(
+        "Read the sign",
+        "The display always compares the two probe tips.",
+        "What does −5 V tell you?",
+        ["The battery is empty", "Red is lower than black"],
+        1,
+        "You can now check a voltage and explain its sign.",
+      ),
+    ];
+  } else if (l === 6) {
+    const resistor = b.parts.find((p) => p.id === "r");
+    const swap = btn("showLesson", "Reverse LED leads", "dark wide");
+    const choose = [330, 680, 1000]
+      .map((n) =>
+        btn(
+          "resistance:" + n,
+          n + " Ω",
+          resistor?.ohms === n ? "dark" : "soft",
+        ),
+      )
+      .join("");
+    pages = [
+      {
+        title: "A one-way light",
+        why: "The first bulb heated a thin wire and worked in either direction. This light is an <b>LED</b>, a light-emitting diode. Current normally goes through it from LED + to LED −.",
+        task: "Reverse the two LED leads. The bench switches off for each change and back on to test.",
+        controls: swap,
+        done: r.ledMA === 0,
+        success:
+          "Dark, even with a complete loop. The LED blocks current in this direction in our model.",
+        demo: () => flip(b),
+      },
+      {
+        title: "Turn it around",
+        why: "Which way a part connects is called its <b>polarity</b>. Right now LED + leads toward 0 V. Watch where it goes when you swap the leads.",
+        task: "Reverse the LED again to restore the light.",
+        controls: swap,
+        done: r.ledMA > 0,
+        success:
+          "Current flows again. The striped part in the path keeps that current small enough for the LED.",
+        demo: () => flip(b),
+      },
+      {
+        title: "Meet the resistor",
+        why: "A <b>resistor</b> limits current. Its stripes tell you how much resistance it has, in ohms (Ω). The higher the number, the less current flows in this circuit.",
+        task: "Tap the striped resistor or one of its ends.",
+        targets: ["D2", "D7"],
+        done: hit("D2") || hit("D7"),
+        success:
+          "This one is 680 Ω. Here it allows " +
+          current +
+          ". A milliamp (mA) is one thousandth of an amp, a unit of current.",
+        demo: take("D2"),
+      },
+      prediction(
+        "Which is brighter?",
+        "More current makes this LED brighter. Keep the same 5 V supply and LED.",
+        "Which resistor do you expect to give more light?",
+        ["330 Ω", "680 Ω"],
+        0,
+        "Let’s compare the light and the current.",
+      ),
+      {
+        title: "Try another value",
+        why: "We started with 680 Ω and 4.41 mA. The readout below the board shows simulated LED current. Each swap includes a power cycle.",
+        task: "Try 330 Ω, then compare any of the three values.",
+        controls: '<div class="row">' + choose + "</div>",
+        done: hit("tried"),
+        success:
+          "330 Ω allows 9.09 mA. Less resistance lets more current through. Try 1000 Ω for a dimmer light.",
+        demo: () => {
+          if (resistor) resistor.ohms = 330;
+          c.hit = "tried";
+        },
+      },
+      quiz(
+        "Protect the light",
+        "Too much current can damage an LED. The radio will need between 4 and 5 mA.",
+        "With this same supply and LED, which value would you use?",
+        ["330 Ω · 9.09 mA", "680 Ω · 4.41 mA", "1000 Ω · 3.00 mA"],
+        1,
+        "680 Ω keeps this current within the target. Next you’ll see this very circuit on paper.",
+      ),
+    ];
+  } else {
+    const diagram = schematic(b, false);
+    const match = (
+      title: string,
+      why: string,
+      task: string,
+      ids: string[],
+      success: string,
+    ): Card => ({
+      title,
+      why,
+      task,
+      targets: ids,
+      done: ids.includes(c.hit),
+      success,
+      demo: take(ids[0]),
+      fail: c.hit ? "Look for the marked connections on the board." : "",
+    });
+    pages = [
+      match(
+        "A map of connections",
+        "A <b>schematic</b> shows how parts connect. It leaves out their physical positions. The two unequal lines at the left represent the supply. The longer one is positive.",
+        "Tap the +5 V terminal that matches the + on the drawing.",
+        ["+"],
+        "Start there and follow the line up and to the right.",
+      ),
+      match(
+        "The zigzag",
+        "The zigzag labeled 680 Ω stands for the resistor. A line on paper represents a connection, including metal hidden in the board.",
+        "Find that resistor on the real board. Tap its body or an end.",
+        ["D2", "D7"],
+        "A2 and D2 share a strip. That’s why the line runs straight from the supply to the zigzag.",
+      ),
+      match(
+        "The light symbol",
+        "The triangle pointing at a bar with two little arrows shining away is the LED. The bar marks its negative end.",
+        "Tap the terminal that matches the bar.",
+        ["cathode"],
+        "LED − leads back toward 0 V. Follow the black lead down to A11.",
+      ),
+      match(
+        "Trace the return",
+        "The long bottom line finishes the loop. Here it includes two leads, two strips and a blue jumper.",
+        "Tap an end of the blue jumper.",
+        ["E11", "E16"],
+        "One line can stand for several pieces of metal if they all connect directly.",
+      ),
+      {
+        title: "Same drawing, new layout",
+        why: "The diagram doesn’t specify holes. We can rebuild the loop on the lower half of the board.",
+        task: "Move the layout. Compare the light and the current with the first build.",
+        controls: btn("showLesson", "Move to the other side", "dark wide"),
+        done: b.parts.some((p) => p.b === "J1"),
+        success:
+          "Still 4.41 mA. The same parts connect in the same order, so the diagram stays the same.",
+        demo: () => rearrange(b),
+      },
+      {
+        title: "Trace it yourself",
+        why: "Now follow the line from the resistor to LED + on the new layout. The strip is hidden.",
+        task: "Tap a free hole that connects directly to both of those parts.",
+        done:
+          same("J6") &&
+          isHole(c.hit) &&
+          !b.parts.some((p) => p.a === c.hit || p.b === c.hit),
+        strip: same("J6") ? "J6" : "",
+        fail: c.hit
+          ? "Find the strip where the resistor meets the orange LED lead. Try a free hole on that strip."
+          : "",
+        success:
+          "The resistor ends at G6 and LED + at J6. A free hole on that strip reaches the same point.",
+        demo: take("H6"),
+      },
+      quiz(
+        "Ready for the radio",
+        "The pocket radio comes with a schematic and an empty board. You can choose your own holes.",
+        "What must match the drawing?",
+        ["Every part’s position", "The electrical connections"],
+        1,
+        "Follow the loop one connection at a time. Use the hints and calculator if you need them.",
+      ),
+    ];
+    pages.forEach((p) => (p.diagram = diagram));
+  }
+  if (!pages[c.step]) c.step = 0;
+  const card = pages[c.step],
+    last = c.step === pages.length - 1;
+  const next = !last
+    ? "Next"
+    : l === 4
+      ? "Stamp ticket & continue"
+      : l === 7
+        ? s.done.includes("robot")
+          ? "Go to radio"
+          : "Go to robot"
+        : "Lesson " + (l + 1) + " · " + titles[l];
+  const options =
+    card.options
+      ?.map((v, i) =>
+        btn(
+          "guessLesson:" + i,
+          v,
+          "wide " + (c.guess === String(i) ? "dark" : "soft"),
+        ),
+      )
+      .join("") ?? "";
+  // The first continuity prediction is followed by mode and probe setup.
+  const source = pages[l === 3 && c.step === 3 ? 0 : c.step - 1];
+  const guess = source?.options?.[Number(c.prediction)];
+  const recall =
+    c.prediction !== "" && guess
+      ? "<small>Your prediction · " + guess + "</small>"
+      : "";
+  const feedback = card.done
+    ? '<div class="learnSuccess">' +
+      (c.shown ? "Demonstration · " : "") +
+      card.success +
+      "</div>" +
+      btn("advance", next, "orange wide", "ArrowRight")
+    : (card.fail || c.guess
+        ? '<p class="retry">' +
+          (card.fail || "Take another look at the explanation and try again.") +
+          "</p>"
+        : "") +
+      (!card.controls?.includes("showLesson")
+        ? btn("showLesson", "Show me", "under wide")
+        : "");
+  const html =
+    '<div class="eyebrow">Lesson ' +
+    l +
+    " of 7 · Step " +
+    (c.step + 1) +
+    " of " +
+    pages.length +
+    '</div><div class="step">' +
+    pages
+      .map((_, i) => '<i class="' + (i <= c.step ? "on" : "") + '"></i>')
+      .join("") +
+    "</div><h2>" +
+    card.title +
+    "</h2><p>" +
+    card.why +
+    "</p>" +
+    (card.diagram || "") +
+    recall +
+    '<p class="learnTask">' +
+    card.task +
+    "</p>" +
+    (!card.done || (l === 6 && c.step === 4)
+      ? (card.controls || "") + options
+      : "") +
+    feedback;
+  const message =
+    l === 1
+      ? c.shorted
+        ? "Protection tripped · No current"
+        : lampOn
+          ? "Closed loop · Bulb on"
+          : "Open loop · Bulb off"
+      : l >= 6
+        ? "LED current · " + current
+        : l === 4 && c.step === 2
+          ? r.continuity("cathode", "-")
+            ? "Connected · Return path restored"
+            : "Open · Check the return path"
+          : l === 2 && c.hit
+            ? "You tapped " + nameOf(c.hit)
+            : l === 3 || l === 4 || l === 5
+              ? "Black · " +
+                (nameOf(b.black) || "—") +
+                "　 Red · " +
+                (nameOf(b.red) || "—")
+              : titles[l - 1];
+  return { card, last, html, message };
+}
+export function advanceLesson(s: State, last: boolean) {
+  const c = s.course,
+    b = s.boards.lesson;
+  if (!last) {
+    if (c.guess) c.prediction = c.guess;
+    c.hit = c.guess = "";
+    c.shown = false;
+    c.step++;
+    if (c.lesson === 4 && c.step === 3) {
+      b.red = b.black = "";
+      b.mode = "V";
+      b.hint = 0;
+    }
+    return "lesson";
+  }
+  if (!c.completed.includes(c.lesson)) c.completed.push(c.lesson);
+  if (c.lesson === 4 && !s.done.includes("robot")) {
+    s.done.push("robot");
+    s.boards.robot = structuredClone(b);
+    s.boards.robotLab = structuredClone(b);
+    if (c.back === "robot") c.back = "radio";
+  }
+  if (c.lesson === 7) return s.done.includes("robot") ? "radio" : "robot";
+  setupLesson(s, c.lesson + 1);
+  return "lesson";
+}
