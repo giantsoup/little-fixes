@@ -13,7 +13,19 @@ export default defineConfig({
     hasTouch: true,
   },
   projects: [
-    { name: "chromium", use: { browserName: "chromium" } },
+    {
+      name: "chromium",
+      use: {
+        browserName: "chromium",
+        // Headless Chromium draws WebGL on the CPU by default. Detailed is made for a GPU.
+        launchOptions: {
+          args:
+            process.platform === "darwin"
+              ? ["--use-angle=metal", "--enable-gpu"]
+              : [],
+        },
+      },
+    },
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   webServer: process.env.LF_URL

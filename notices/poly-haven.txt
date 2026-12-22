@@ -1,0 +1,7 @@
+Poly Haven (https://polyhaven.com)
+
+Some surfaces and set dressing in the Detailed workshop are rendered from Poly
+Haven materials and models, released under CC0 1.0 Universal (public domain).
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Fetched by art/fetch.py. No attribution is required; it is given with thanks.

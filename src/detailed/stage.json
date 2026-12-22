@@ -1,0 +1,16 @@
+{
+  "note": "Shared by art/room.py and the live stage. World units: the bench view is always 10 units tall. Blender z-up becomes three.js y-up on export.",
+  "bench": { "height": 10, "eye": 23.5 },
+  "shop": { "eye": [0, -19.4, 11.8], "pitch": 20.4, "fov": 43, "shift": 0 },
+  "overscan": 1.12,
+  "aspect": 2,
+  "lamp": { "at": [-7.3, 4.6, 6.7], "aim": [-1.4, 0.2, 0] },
+  "shelf": {
+    "z": 3.2,
+    "y": 7.9,
+    "lip": 6.9,
+    "sign": -3.9,
+    "robot": 0.5,
+    "radio": 5.2
+  }
+}

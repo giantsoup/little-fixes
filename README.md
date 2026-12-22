@@ -49,4 +49,18 @@ The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfa
 
 The simulator uses ideal wires, a fixed 5 V supply, resistors and one simplified LED with a 2 V forward drop. It models continuity as a direct connection and trips on a short or overload. The game is an educational DC model. Component tolerances, temperature and the gadgets’ internal electronics are outside this release.
 
+## Detailed artwork
+
+The Detailed workshop is a modelled room. `art/` holds the Blender scripts that build it; the results are in `public/detailed` (about 4 MB, downloaded only when Detailed is on). The room is path traced from the bench and the chair, then projected back onto its own geometry, so the camera can travel between them. The robot, radio, meter and parts are lit live.
+
+To rebuild it, create a Python 3.13 environment in `art/.venv` with `bpy`, `pillow` and `numpy`, then run these from `art/`:
+
+1. `python fetch.py` downloads the source scans.
+2. `python room.py plates` renders the room. `python room.py preview shop` is a quick check.
+3. `python props.py bake` and `python props.py ink` make the props and ticket drawings.
+4. `python pack.py` compresses everything into `public/detailed`.
+5. With a preview server running, `node art/title.mjs` from the project root photographs the title screen.
+
+`src/detailed/stage.json` holds the camera and shelf positions shared by Blender and the game. Render the plates again after changing it.
+
 Third-party notices are in the notices folder.

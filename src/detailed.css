@@ -62,47 +62,6 @@
 .detailed #actions .saved {
   color: #e9d9b6;
 }
-.detailed #mat {
-  background: #11251f var(--mat-image) center/100% 100% no-repeat;
-  transform-origin: 50% 100%;
-}
-.detailed #mat:after {
-  display: none;
-}
-.detailed #bench {
-  padding-block: clamp(16px, 3.7vh, 44px) clamp(24px, 4vh, 46px);
-}
-.detailed #board {
-  box-shadow:
-    1px 4px 0 #a28765,
-    3px 8px 0 #594437,
-    6px 13px 8px #0008,
-    9px 24px 24px #0007;
-}
-.detailed #gadget:after {
-  content: "";
-  position: absolute;
-  inset: 12% 14% -8%;
-  border-radius: 46%;
-  box-shadow: 6px 10px 16px #000a;
-  z-index: -1;
-  pointer-events: none;
-}
-.detailed #markers .label {
-  color: #433627;
-  text-shadow: 0 0 2px #fff;
-}
-.detailed #markers .label:nth-child(odd):nth-child(-n + 34) {
-  background: transparent;
-}
-.detailed .terminal {
-  background: linear-gradient(#312d27, #151918);
-  box-shadow:
-    0 2px #85582d,
-    1px 5px 6px #0009;
-  border-color: #bc9f69;
-  color: #ffedc6;
-}
 .detailed .spot.strip {
   background: #6bfab363;
   box-shadow: inset 0 0 0 1px #038151;
@@ -112,49 +71,12 @@
   outline: 3px solid #018055;
   box-shadow: 0 0 8px #03dba099;
 }
-.detailed #note,
-.detailed dialog {
-  background: var(--sheet);
-  background-blend-mode: multiply, normal;
-  border: 1px solid #e5c188;
-  border-radius: 6px 9px 8px 5px;
-  box-shadow:
-    inset 0 0 8px #9f592b4d,
-    0 2px #78471c,
-    0 4px #d6b887,
-    0 0 0 8px #523926,
-    0 0 0 10px #97623c,
-    1px 5px 0 10px #281b14,
-    6px 22px 23px #000a;
-}
-.detailed main:not(.closed) #note {
-  padding-top: clamp(26px, 3.5vh, 42px);
-}
-.detailed main:not(.closed) #note:before {
-  top: -3px;
-  left: 25%;
-  width: 50%;
-  height: clamp(17px, 2.2vh, 29px);
-  background:
-    linear-gradient(
-      #ffe8af77,
-      #542a0680 32%,
-      transparent 44%,
-      #fff3b9aa 54%,
-      transparent 72%,
-      #46220599
-    ),
-    var(--brass);
-  border-radius: 0 0 6px 6px;
-  box-shadow:
-    0 2px 2px #381b0888,
-    0 5px 6px #2e160a45;
-}
 .detailed #note h2,
 .detailed dialog h2,
 .detailed dialog h3 {
   font-family: var(--title);
   letter-spacing: -0.03em;
+  font-variant-numeric: lining-nums;
   color: #221b13;
 }
 .detailed #note h2 {
@@ -192,7 +114,9 @@
   filter: brightness(0.95);
 }
 .detailed .orange,
-.detailed .dark {
+.detailed dialog .orange,
+.detailed .dark,
+.detailed dialog .dark {
   background: linear-gradient(#264638, #142c21);
   border: 1px solid #704817;
   color: #fff2d6;
@@ -213,7 +137,7 @@
 }
 .detailed dialog::backdrop {
   background: #060f0db3;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(3px) brightness(1.18);
 }
 .detailed dialog {
   max-height: 86dvh;
@@ -227,118 +151,6 @@
   background: #111d19db;
   border-color: #aa8a53;
   font-weight: 580;
-}
-.detailed #rack,
-.detailed #probes {
-  border: 4px solid #483b32;
-  border-radius: 12px;
-  padding: 4px;
-  gap: 5px;
-  background: linear-gradient(#6c6050, #2c2622);
-  box-shadow:
-    0 0 0 1px #88705d,
-    0 5px #241910,
-    2px 11px 13px #000a;
-}
-.detailed #rack button,
-.detailed #probes button {
-  border: 2px solid #70645a;
-  background: linear-gradient(#1d1715, #38302b 65%, #1f1c18);
-  box-shadow:
-    inset 0 5px 9px #000c,
-    0 1px 1px #e3cc9660;
-  color: #332113;
-  isolation: isolate;
-  font-family: var(--title);
-  font-size: clamp(15px, 1.25vw, 21px);
-  position: relative;
-  gap: 6px;
-  justify-content: space-between;
-}
-.detailed #rack button:before,
-.detailed #probes button:before {
-  content: "";
-  position: absolute;
-  bottom: 4px;
-  left: 6%;
-  width: 88%;
-  height: 1.35em;
-  background: linear-gradient(#fbe6bf, #d9bb85);
-  border-radius: 4px;
-  box-shadow: 0 2px 1px #0008;
-  z-index: -1;
-}
-.detailed #rack button svg,
-.detailed #probes button svg {
-  filter: drop-shadow(2px 3px 2px #000b);
-  color: #eedec0;
-}
-.detailed #rack button:is(.active, .home),
-.detailed #probes button.active {
-  border-color: #9ef5ca;
-  box-shadow:
-    inset 0 2px 13px #4ad3a480,
-    0 0 6px #8be8b0;
-}
-
-.detailed #meter:before {
-  content: "";
-  position: absolute;
-  inset: 1% 2%;
-  border-radius: 10%;
-  box-shadow: 6px 10px 12px #000a;
-}
-.detailed #meter .brand {
-  color: #fff1cf;
-  font-weight: 950;
-  top: 6.5%;
-}
-.detailed #screen {
-  color: #1c2014;
-  font-size: 1.74em;
-}
-.detailed #meter .mode.active {
-  color: #ffc65b;
-  background: #151514;
-}
-.detailed #supply {
-  width: 84%;
-  border: 2px solid #9c8c72;
-  border-radius: 9px;
-  color: #251a14;
-  background:
-    var(--noise),
-    linear-gradient(105deg, #a69885, #e7d6ba 30%, #baa991 70%, #998c7d);
-  box-shadow:
-    0 3px #4e3c2b,
-    1px 6px #291c12,
-    4px 12px 14px #0008,
-    inset 0 0 0 1px #fff6;
-}
-.detailed #supply button {
-  font-family: "Space Mono";
-  gap: 12px;
-  min-height: 55px;
-}
-.detailed #supply button svg {
-  display: none;
-}
-.detailed #supply .switch {
-  border-radius: 5px;
-  background: #281811;
-  box-shadow: 0 0 0 2px #5d4633;
-}
-.detailed #supply .switch i {
-  border-radius: 3px;
-  background: linear-gradient(#d15d3c, #942e1a, #ff8b49);
-  box-shadow: 0 1px 0 #401006;
-}
-.detailed #supply .live {
-  color: #1b372b;
-}
-.detailed #supply .live i {
-  background: #ffbb47;
-  box-shadow: 0 0 11px 4px #ff571b;
 }
 .detailed #glass {
   padding: 6px 6px 8px;
@@ -365,241 +177,499 @@
   background: #131d19;
   color: #ffe8bc;
 }
-/* The live, scaled bench sits in front of the workshop window. */
-.detailed .inWorkshop #room {
+.detailed
+  main:not(.course)
+  #note:is([data-job^="robot"], [data-job^="radio"], [data-job="compare"])
+  h2:after {
+  content: "";
   display: block;
-  position: fixed;
-  inset: var(--head) 0 0;
-  background:
-    var(--window-image) center top/100% 58% no-repeat,
-    linear-gradient(#211008, #563315 56%, #2b1409);
-  overflow: hidden;
+  height: clamp(84px, 16.5vh, 176px);
+  margin: 6px auto 0;
+  background: var(--drawing) center/contain no-repeat;
+  mix-blend-mode: multiply;
+  filter: contrast(1.5) brightness(0.78) saturate(1.5)
+    drop-shadow(0 0 0.4px #1f3f7a);
 }
-.detailed .inWorkshop #room:after {
+.detailed #note[data-job^="robot"] {
+  --drawing: var(--robot-ink);
+}
+.detailed #note:is([data-job^="radio"], [data-job="compare"]) {
+  --drawing: var(--radio-ink);
+}
+.detailed .course .step i.on {
+  background: #984622;
+}
+
+/* ---- The stage: models, light and shadow are drawn in WebGL. The DOM adds type and touch targets. ---- */
+#stage {
+  position: fixed;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+.detailed :is(#scene, #mat, #room, #leads) {
+  display: none;
+}
+.detailed #bench {
+  grid-template-columns: clamp(236px, 25.5vw, 372px) minmax(0, 1fr) clamp(
+      232px,
+      22.5vw,
+      332px
+    );
+  padding: clamp(10px, 1.6vh, 18px) clamp(12px, 1.3vw, 24px)
+    clamp(12px, 2vh, 22px);
+  gap: clamp(6px, 1vw, 18px);
+}
+.detailed main.closed #bench {
+  grid-template-columns: 46px minmax(0, 1fr) clamp(232px, 22.5vw, 332px);
+}
+.detailed .course #bench {
+  grid-template-columns: clamp(270px, 29vw, 424px) minmax(0, 1fr) clamp(
+      232px,
+      22.5vw,
+      332px
+    );
+}
+.detailed :is(.lesson1, .lesson2, .lesson6:not(.measure), .lesson7) #bench {
+  grid-template-columns: clamp(280px, 31vw, 440px) minmax(0, 1fr);
+}
+.detailed :is(#note, #supply, #meter, #probes, #rack, #board) {
+  transform-origin: 0 0;
+}
+.inWorkshop.settled :is(#note, #supply, #meter, #probes, #rack, #board) {
+  will-change: transform;
+}
+
+/* Ticket on the clipboard */
+.detailed main:not(.closed) #note {
+  align-self: stretch;
+  margin: clamp(46px, 6.4vh, 58px) 7% clamp(18px, 2.8vh, 26px);
+  padding: clamp(40px, 5.2vh, 50px) clamp(12px, 1.25vw, 22px) 14px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  scrollbar-color: #7d552f66 transparent;
+  mask-image: linear-gradient(
+    transparent clamp(24px, 3vh, 32px),
+    #000 clamp(38px, 5vh, 48px),
+    #000 calc(100% - 14px),
+    transparent
+  );
+}
+.detailed #note:before {
+  display: none;
+}
+.detailed main.closed #note {
+  background: var(--sheet);
+  border-radius: 6px;
+  box-shadow:
+    0 2px #8b6236,
+    0 6px 12px #000a;
+}
+
+/* Breadboard */
+/* Row and column marks are printed on the model. */
+.detailed #markers .label {
+  display: none;
+}
+.detailed .terminal {
+  height: 16.4%;
+  align-items: flex-start;
+  padding-top: 0.62em;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: #ffeccb;
+  text-shadow: 0 1px 2px #000;
+}
+.detailed .terminal:before {
+  width: 0.62em;
+  border-width: 1px;
+  margin-top: 0.14em;
+}
+.detailed .terminal:is(.target, .start, .sel) {
+  border-radius: 12%;
+}
+
+/* Parts bins */
+.detailed #rack {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  gap: 3px;
+}
+.detailed #rack button {
+  min-height: clamp(88px, 13.4vh, 134px);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 12px;
+  color: #2a1a0d;
+  font: 700 clamp(13px, 1.16vw, 18px)/1 var(--title);
+  justify-content: flex-end;
+  padding: 0 4px 10%;
+}
+.detailed #rack button svg {
+  display: none;
+}
+.detailed #rack button[data-act="reveal"] svg {
+  display: block;
+  position: absolute;
+  top: 20%;
+  height: 34%;
+  width: auto;
+  color: #f0cf94;
+  filter: drop-shadow(0 2px 2px #000);
+}
+.detailed #rack button:is(.active, .home) {
+  outline: 0;
+  box-shadow:
+    inset 0 0 0 3px #7ff0b5,
+    0 0 16px #46d99a99;
+}
+.detailed #rack button.home {
+  box-shadow:
+    inset 0 0 0 3px #ffb560,
+    0 0 16px #ff9a3c88;
+}
+
+/* Supply, meter and probes */
+.detailed #tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: stretch;
+  justify-items: center;
+  gap: clamp(12px, 2.6vh, 28px) 6px;
+  padding-bottom: clamp(30px, 6vh, 58px);
+}
+.detailed #supply {
+  grid-area: 1/1;
+  width: clamp(98px, 13.4vh, 128px);
+  aspect-ratio: 1;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.detailed :is(#supply, #rack, #shelf) {
+  font-variant-numeric: lining-nums;
+}
+.detailed #supply button {
+  position: relative;
+  height: 100%;
+  padding: 0;
+  color: #1a100a;
+  font:
+    800 clamp(13px, 1.8vh, 17px)/1 DM,
+    sans-serif;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-block: 11% 10%;
+  text-shadow: 0 1px 0 #fff6;
+}
+.detailed #supply .switch {
+  visibility: hidden;
+  width: 1px;
+  height: 1px;
+}
+.detailed #supply svg {
+  display: none;
+}
+.detailed #supply .live {
+  color: #1a100a;
+}
+.detailed #meter {
+  grid-area: 2/1;
+  aspect-ratio: 3.5/6.72;
+  width: min(100%, 27vh);
+  height: auto;
+  align-self: center;
+}
+.detailed #meter .brand {
+  color: #f6e7c8;
+  font-weight: 900;
+  top: 6.4%;
+}
+.detailed #screen {
+  left: 17%;
+  width: 66%;
+  top: 15%;
+  height: 17.6%;
+  color: #1a1e12;
+  font-size: 1.7em;
+  text-shadow: 1px 2px 1px #55603a55;
+}
+.detailed #meter .mode {
+  top: 35.5%;
+  height: 9%;
+  background: none;
+  color: #cfc3aa;
+}
+.detailed #meter .mode.active {
+  color: #ffc65b;
+  background: none;
+}
+.detailed #meter .mode.C {
+  left: 7%;
+}
+.detailed #meter .mode.V {
+  right: 7%;
+}
+.detailed #meter .dial {
+  top: 46%;
+  height: 27%;
+  width: 52%;
+  left: 24%;
+}
+.detailed #meter .jack {
+  top: 75.4%;
+  color: #efe2c5;
+}
+.detailed #probes {
+  grid-area: 2/2;
+  width: 92px;
+  height: 100%;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.detailed #probes button {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  justify-content: flex-end;
+  border-radius: 10px;
+}
+.detailed #probes button svg {
+  display: none;
+}
+.detailed #probes button {
+  color: #2b1a0c;
+  font: 700 12.5px/1 var(--title);
+}
+.detailed #probes button::after {
   content: "";
   position: absolute;
-  inset: 55% 0 0;
-  background:
-    var(--noise),
-    repeating-linear-gradient(
-      178deg,
-      #250d0460 1px,
-      transparent 3px,
-      #d3853933 5px,
-      transparent 7px
-    ),
-    radial-gradient(ellipse at 14% 0%, #aa5820, #552709 37%, #261006);
-  background-blend-mode: soft-light, soft-light, normal;
-  box-shadow: inset 0 18px 28px #130700ce;
 }
-.detailed .inWorkshop #mat {
-  transform: scale(0.71, 0.46);
-  border-radius: 22px;
-  box-shadow: 1px 8px 18px #090706aa;
-  background-size: 119% 116%;
-  background-position: right bottom;
+.detailed #probes button {
+  background: linear-gradient(#f3dcb2, #dcbb84) bottom/40px 23px no-repeat;
+  padding-bottom: 6px;
 }
+.detailed #probes button.active {
+  color: #11271b;
+  background-image: linear-gradient(#c5f7d8, #8fe3b4);
+  box-shadow: inset 0 0 0 2px #7ff0b5aa;
+}
+.detailed .course #tools:has(#supply:not([style])) {
+  align-content: center;
+}
+
+/* Workshop */
 .detailed main.shop #bench {
-  transform: scale(0.585) rotateX(34deg);
+  transform: none;
+}
+.detailed main.shop :is(#space) {
+  overflow: visible;
+}
+.detailed main.shop #message {
+  visibility: hidden;
+}
+.detailed #message {
+  transition: opacity 0.2s;
+}
+.detailed .gliding #message {
+  opacity: 0;
+}
+.detailed #shelf .resume span {
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+.detailed .settled #shelf .resume span {
+  opacity: 1;
+}
+/* From the chair these marks sit behind plugs and wires, so they give way to the models. */
+.detailed :is(#supply button, .terminal, #meter .jack) {
+  transition: opacity 0.25s;
+}
+.detailed main.shop :is(#supply button, .terminal, #meter .jack) {
+  opacity: 0;
 }
 .detailed main.shop #shelf {
-  left: 0;
-  right: 0;
-  top: 5%;
-  height: 42%;
-  gap: 2.5vw;
-  align-items: flex-end;
-}
-.detailed #shelf article {
-  position: relative;
-  justify-content: flex-end;
-  width: 21%;
-  height: 100%;
-  padding-bottom: 2.6vh;
-  gap: 5px;
-  color: #ffe4ac;
-  text-shadow: 0 2px 3px #000;
-}
-.detailed #shelf article:first-child {
-  width: 18%;
-  margin: 0 0 1.8vh 1%;
-  padding: 1.4vw 0.6vw;
-  background: var(--sheet);
-  border-radius: 8px;
-  box-shadow:
-    0 0 0 4px #422413,
-    0 0 0 6px #ac7539,
-    4px 10px 10px #130903aa;
-  align-self: end;
+  display: block;
+  inset: 0;
   height: auto;
-  color: #33220f;
-  text-shadow: none;
-}
-.detailed #shelf article:first-child .eyebrow {
-  color: #613510 !important;
-}
-.detailed #shelf h2 {
-  font-family: var(--title);
-  font-size: 2.6vw;
-  color: #21170d;
-}
-.detailed #shelf article p {
-  margin: 2px auto 5px;
-  font-size: 0.9em;
-}
-.detailed #shelf .stand {
-  height: min(17vh, 13vw);
-  width: min(17vh, 13vw);
-  filter: drop-shadow(0 3px 4px #12080090);
-}
-.detailed .stand svg {
-  color: #ffe5ab;
-  opacity: 0.95 !important;
-  height: 48% !important;
-}
-.detailed .stand:has(svg) {
-  border: 1px dashed #edd3a49c;
-  border-radius: 10px;
-  background: #1510078a;
-  box-shadow: inset 0 0 20px #0007;
-}
-.detailed #shelf article b {
-  font: 700 clamp(17px, 1.6vw, 27px) var(--title);
-  text-shadow: 1px 2px 3px #000;
-}
-.detailed #shelf .row {
-  min-height: 44px;
-  color: #ffebc8;
-}
-.detailed #shelf .row .soft {
-  background: #fde5bb;
-  text-shadow: none;
+  z-index: 5;
 }
 .detailed #shelf:after {
   display: none;
 }
+.detailed #shelf article {
+  position: absolute;
+  z-index: 7;
+  width: max-content;
+  min-width: 118px;
+  transform: translate(-50%, 12px);
+  padding: 9px 14px 10px;
+  gap: 5px;
+  color: #2c1b0e;
+  text-shadow: none;
+  background:
+    radial-gradient(circle at 50% 0, transparent 0, transparent), var(--sheet);
+  background-blend-mode: normal, multiply, normal;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 0 1px #b98d52,
+    0 1px 0 #8c6233,
+    0 8px 14px #000b;
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+.settled .detailed #shelf article,
+.detailed .settled #shelf article {
+  opacity: 1;
+}
+.detailed .still #shelf article {
+  transition: none;
+}
+.detailed #shelf article:before {
+  content: "";
+  position: absolute;
+  inset: -14px 18px auto;
+  height: 16px;
+  border: solid #c99a52;
+  border-width: 0 1.5px;
+  filter: drop-shadow(1px 1px 1px #000);
+}
+.detailed #shelf article :is(h2, .eyebrow, .stand:empty) {
+  display: none;
+}
+.detailed #shelf article p {
+  font: 700 clamp(14px, 1.18vw, 18px)/1.1 var(--title);
+  margin: 0;
+}
+.detailed #shelf article b {
+  font: 700 clamp(15px, 1.3vw, 20px)/1.1 var(--title);
+}
+.detailed #shelf .stand {
+  position: absolute;
+  top: -15px;
+  right: -20px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(#264638, #142c21);
+  box-shadow:
+    0 0 0 2px #e3ae5c,
+    0 3px 6px #000a;
+}
+.detailed #shelf .stand svg {
+  width: 16px;
+  height: 16px;
+  color: #ffe2ab;
+  opacity: 1;
+}
+.detailed #shelf .row {
+  gap: 6px;
+  min-height: 0;
+  font-size: 0.9em;
+  color: #4b3118;
+}
+.detailed #shelf .row button,
+.detailed #shelf article > button {
+  min-height: 44px;
+  padding: 6px 13px;
+  font-size: clamp(14px, 1.08vw, 17px);
+}
 .detailed #shelf .resume {
-  top: 110%;
-  height: 116%;
+  top: 50%;
+  bottom: 0;
+  height: auto;
 }
 .detailed #shelf .resume:hover {
   background: none;
 }
 .detailed #shelf .resume span {
-  right: 2%;
-  bottom: 4%;
-  font-size: clamp(16px, 1.5vw, 26px);
-  padding: 0.55em 0.95em;
+  right: auto;
+  left: 50%;
+  bottom: clamp(8px, 1.5vh, 18px);
+  transform: translateX(-50%);
+  font-size: clamp(18px, 1.75vw, 28px);
+  padding: 0.36em 1.5em;
 }
-.detailed #room i {
-  position: absolute;
-  top: 3%;
-  left: 33%;
-  width: 2px;
-  height: 2.5%;
-  border-radius: 50%;
-  background: linear-gradient(transparent, #d1ebff88);
-  opacity: 0;
-  animation: drip 7s ease-in infinite;
+
+/* First lesson: the picture is modelled, the buttons and captions stay. */
+.detailed .lf-lamp .lf-picture {
+  width: min(94cqw, 119cqh);
+  top: 6.5cqh;
 }
-.detailed #room i:nth-child(2) {
-  left: 72%;
-  animation-delay: -3s;
+.detailed .lf-lamp svg > :not(.lf-cap) {
+  display: none;
 }
-.detailed #room i:nth-child(3) {
-  left: 60%;
-  animation-delay: -5s;
+.detailed .lf-lamp .lf-cap text {
+  font: 700 21px var(--title);
 }
-.detailed #room i:nth-child(4) {
-  left: 24%;
-  animation-delay: -6s;
+
+.detailed .lf-lamp .lf-cap text:last-child {
+  transform: translateX(46px);
 }
-.detailed #room i:nth-child(5) {
-  left: 45%;
-  animation-delay: -1s;
+
+/* Papers held up to the player */
+.detailed dialog {
+  overflow: auto;
+  max-height: 88dvh;
+  max-width: min(90vw, 560px);
+  padding: 30px 30px 26px;
+  background: var(--sheet);
+  background-blend-mode: multiply, normal;
+  border: 1px solid #e5c188;
+  border-radius: 5px 8px 7px 4px;
+  box-shadow:
+    inset 0 0 26px #a4652a40,
+    0 1px #fff2cf,
+    0 2px #b48748,
+    0 5px #ead0a0,
+    0 6px #a87a3f,
+    0 0 0 13px #3a2114,
+    0 0 0 14px #7a4a29,
+    0 16px 0 13px #1c0f08,
+    0 34px 60px 10px #000c;
 }
-.detailed .still #room i {
-  animation: none;
+.detailed dialog::backdrop {
+  background: radial-gradient(#0a0704a8, #050302e0);
+  backdrop-filter: blur(7px);
 }
-@keyframes drip {
-  0%,
-  36%,
-  100% {
-    opacity: 0;
-  }
-  9%,
-  19% {
-    opacity: 0.9;
-  }
-  36%,
-  100% {
-    transform: translateY(28vh);
-  }
-}
-@media (max-height: 780px), (max-width: 1040px) {
-  :root.detailed {
-    --gap: 18px;
-  }
-  .detailed #rack button {
-    gap: 2px;
-    padding-block: 3px 5px;
-  }
-  .detailed #supply {
-    width: 100%;
-  }
-  .detailed #shelf article:first-child {
-    padding: 7px;
-  }
-  .detailed #shelf article:first-child .eyebrow {
-    display: none;
-  }
-  .detailed #shelf .row {
-    gap: 4px;
-  }
-  .detailed #shelf .row button {
-    padding-inline: 7px;
-  }
+@media (max-height: 800px), (max-width: 1220px) {
   .detailed #note {
     font-size: 14px;
   }
-}
-.detailed #probes .latched svg {
-  opacity: 0.14;
-}
-.detailed #probes .latched:after {
-  content: "In use";
-  font: 600 0.78em DM;
-  position: absolute;
-  top: 9px;
-  color: #ffefcb;
-}
-.detailed #note[data-job="robot"] h2:after {
-  content: "";
-  display: block;
-  height: clamp(85px, 14vh, 152px);
-  margin: 8px auto 0;
-  background: var(--sketch) center/contain no-repeat;
-}
-@media (max-height: 800px) {
-  .detailed #note[data-job="robot"] h2:after {
-    height: 72px;
+  .detailed #shelf article {
+    padding: 6px 7px 7px;
+    min-width: 0;
   }
 }
-.detailed #bench .label {
-  font-size: 0.97em;
-}
-.detailed #markers .label:nth-child(2n + 1):nth-child(-n + 34) {
-  background: #ffefdaeb;
-  border-radius: 2px;
-  padding: 0 1px;
-}
-.detailed #bench #tools {
-  gap: clamp(13px, 2.5vh, 26px);
+@media (orientation: portrait) and (max-width: 950px) {
+  .detailed #bench {
+    grid-template-columns: minmax(0, 1fr) 232px;
+  }
 }
 
-.detailed #meter #screen {
-  text-shadow: 1px 2px 2px #5d563955;
-}
-.detailed .course .step i.on {
-  background: #984622;
+/* The title waits in front of the same room. */
+.detailed #welcome:before {
+  inset: -14px;
+  background:
+    radial-gradient(
+      ellipse 46% 52% at 50% 56%,
+      #0a0806c4,
+      #0a080699 55%,
+      #0a080600
+    ),
+    linear-gradient(#0000 55%, #0b080780),
+    var(--title-picture) center/cover;
+  filter: blur(3px) brightness(1.18);
 }

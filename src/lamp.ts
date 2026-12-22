@@ -92,7 +92,7 @@ export function lamp(
       <rect x="177" y="351" width="346" height="121" rx="26" fill="url(#lf-case)" stroke="#172f30" stroke-width="4"/>
       <path d="M191 371Q195 361 209 361H491Q505 361 509 371" stroke="#798983" stroke-width="3"/>
     </g>
-    <g fill="#fff6db" text-anchor="middle" font-size="22" font-weight="780">
+    <g class="lf-cap" fill="#fff6db" text-anchor="middle" font-size="22" font-weight="780">
       <text x="350" y="254" fill="#243c3a">Bulb</text>
       <text x="350" y="448">Battery</text>
     </g>

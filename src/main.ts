@@ -32,6 +32,7 @@ import {
 import { solve, type Part } from "./circuit";
 import { btn, ib, icon, sample, note, escape, ohm } from "./ui";
 import { scene } from "./scene";
+import type { Stage } from "./detailed";
 import {
   detailedStatus,
   downloadDetailed,
@@ -53,7 +54,9 @@ const dialog = $<HTMLDialogElement>("dialog"),
 let s = fresh(),
   b = s.boards.lesson,
   res = solve(b.parts, false),
-  render3D: ReturnType<typeof scene>;
+  render3D: ReturnType<typeof scene>,
+  // Present only while Detailed graphics are on.
+  stage: Stage | undefined;
 let selected = "",
   tool = "",
   first = "",
@@ -188,31 +191,15 @@ function changeJob(j: Job) {
   if (was) zoomScene();
 }
 function zoomScene() {
+  if (stage) return stage.glide(s.shelf);
   const bench = $("bench");
   bench.getAnimations().forEach((a) => a.cancel());
   if (s.reduced) return;
-  const tilted = detailed
-    ? "scale(.585) rotateX(34deg)"
-    : "scale(.54) perspective(2500px) rotateX(8deg)";
-  if (detailed) {
-    const mat = $("mat");
-    mat.getAnimations().forEach((a) => a.cancel());
-    const frames = [{ transform: "scale(1)" }, { transform: "scale(.71,.46)" }];
-    mat.animate(s.shelf ? frames : frames.reverse(), {
-      duration: 325,
-      easing: "ease-out",
-    });
-    if (s.shelf)
-      $("shelf").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 325 });
-  }
+  const tilted = "scale(.54) perspective(2500px) rotateX(8deg)";
   const a = bench.animate(
     [
-      {
-        transform: s.shelf ? "scale(1)" : tilted,
-      },
-      {
-        transform: s.shelf ? tilted : "scale(1)",
-      },
+      { transform: s.shelf ? "scale(1)" : tilted },
+      { transform: s.shelf ? tilted : "scale(1)" },
     ],
     { duration: 325, easing: "ease-out" },
   );
@@ -459,15 +446,15 @@ function shelf() {
   const robot = s.done.includes("robot"),
     radio = s.done.includes("radio");
   $("shelf").innerHTML = s.shelf
-    ? `<article><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}</article>` +
+    ? `<article data-hook="sign"><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}</article>` +
       (["robot", "radio"] as const)
         .map((k, i) => {
           const locked = i && !robot,
             done = s.done.includes(k);
-          return `<article><div id="s-${k}" class="stand">${done ? "" : icon(locked ? "LockKeyhole" : "Wrench")}</div><b>${i ? "Pocket radio" : "The dark eye"}</b><div class="row">${locked ? "Repair the robot first" : btn("job:" + k + (done ? "Lab" : ""), done ? "Experiment" : "Take job", done ? "soft" : "orange")}${i && radio ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
+          return `<article data-hook="${k}"><div id="s-${k}" class="stand">${done ? "" : icon(locked ? "LockKeyhole" : "Wrench")}</div><b>${i ? "Pocket radio" : "The dark eye"}</b><div class="row">${locked ? "Repair the robot first" : btn("job:" + k + (done ? "Lab" : ""), done ? "Experiment" : "Take job", done ? "soft" : "orange")}${i && radio ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
         })
         .join("") +
-      btn("bench", "<span>Resume bench ↘</span>", "resume")
+      btn("bench", "<span>Resume bench</span>", "resume")
     : "";
 }
 function update(persist = true) {
@@ -577,25 +564,32 @@ function layout() {
     w = el.clientWidth,
     h = el.clientHeight;
   const bare = at(2) || at(3);
-  const scale = Math.min(w / 50, h / (bare ? 41 : detailed ? 57 : 55)) * b.zoom;
+  const k = kind(sceneJob());
+  // Gadget size in board units. Detailed models are drawn at the scale of the approved renders.
+  const [gw, gh] = stage
+    ? { practice: [13, 8.6], robot: [18, 19.3], radio: [20, 15] }[k]
+    : { practice: [13, 8.45], robot: [11, 11], radio: [16, 10.4] }[k];
+  const rise = 24.4 + gh,
+    span = stage && !at(5) ? rise + 19 : 55;
+  // In the workshop view the whole board sits on the mat, whatever the bench zoom.
+  const zoom =
+    stage && s.shelf ? { x: 0, y: 0, k: 1 } : { x: b.x, y: b.y, k: b.zoom };
+  const scale = Math.min(w / 50, h / (bare ? 41 : span)) * zoom.k;
   const size = scale * 45;
-  const x = w / 2 + b.x * scale,
-    y = h / 2 + (bare ? 0 : 6.8) * scale + b.y * scale;
+  const x = w / 2 + zoom.x * scale,
+    middle = bare ? 0 : stage ? (at(5) ? 2 : rise - span / 2 + 0.5) : 6.8,
+    y = h / 2 + (middle + zoom.y) * scale;
   Object.assign($("board").style, {
     width: size + "px",
     top: y + "px",
     left: x + "px",
     fontSize: Math.max(10, scale * 1.16) + "px",
   });
-  const k = kind(sceneJob()),
-    gw =
-      scale *
-      (k === "practice" ? 13 : k === "robot" ? (detailed ? 12 : 11) : 16);
   Object.assign($("gadget").style, {
-    width: gw + "px",
-    height: (k === "robot" ? gw : gw * 0.65) + "px",
+    width: gw * scale + "px",
+    height: gh * scale + "px",
     left: x + "px",
-    top: y - (detailed ? 29.1 : 28.6) * scale + "px",
+    top: y - (stage ? 24.4 + gh / 2 : 28.6) * scale + "px",
   });
   let labels = "";
   for (let i = 1; i <= 17; i++)
@@ -616,7 +610,21 @@ function layout() {
         "</span>";
   $("markers").innerHTML = labels;
   markers();
+  if (stage) {
+    stage.measure();
+    hang();
+  }
   draw();
+}
+// Shelf tags hang from the lip beneath the object they belong to.
+function hang() {
+  if (!stage || !s.shelf) return;
+  const hooks = stage.hooks();
+  for (const el of $("shelf").querySelectorAll<HTMLElement>("[data-hook]")) {
+    const { x, y } = hooks[el.dataset.hook as keyof typeof hooks];
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+  }
 }
 function pos(x: number, y: number) {
   return (
@@ -680,6 +688,24 @@ function local(p: XY) {
   };
 }
 function draw() {
+  if (stage) {
+    stage.draw({
+      board: b,
+      job: sceneJob(),
+      ma: res.ledMA,
+      shelf: s.shelf,
+      done: s.done,
+      still:
+        s.reduced || matchMedia("(prefers-reduced-motion: reduce)").matches,
+      course: at(1) ? s.course : undefined,
+    });
+    $("leads").innerHTML = "";
+    for (const t of ["red", "black"] as const)
+      document
+        .querySelector('[data-probe="' + t + '"]')
+        ?.classList.toggle("latched", !!b[t]);
+    return;
+  }
   render3D(b, sceneJob(), res.ledMA, s.shelf, s.done);
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
@@ -697,20 +723,6 @@ function draw() {
         " " +
         z.y
       : " Q " + z.x + " " + a.y + " " + z.x + " " + z.y;
-    if (detailed) {
-      const path = "M" + a.x + " " + a.y + d;
-      return (
-        '<path d="' +
-        path +
-        '" fill="none" stroke="#150d09" opacity=".52" stroke-width="8" transform="translate(1 2)"/><path d="' +
-        path +
-        '" fill="none" stroke="' +
-        color +
-        '" stroke-width="7"/><path d="' +
-        path +
-        '" fill="none" stroke="#fff0c4" opacity=".32" stroke-width="1.5" transform="translate(-1 -1)"/>'
-      );
-    }
     return (
       '<path d="M' +
       a.x +
@@ -720,11 +732,11 @@ function draw() {
       '" fill="none" stroke="' +
       color +
       '" stroke-width="' +
-      (s.shelf ? 2 : 4) +
+      4 +
       '"/>'
     );
   };
-  if (!s.shelf || detailed) {
+  if (!s.shelf) {
     const clip = $("space").getBoundingClientRect();
     svg +=
       '<defs><clipPath id="matclip"><rect x="' +
@@ -750,26 +762,12 @@ function draw() {
         );
       }
     svg += "</g>";
-    if ($("meter").clientWidth && !s.shelf)
+    if ($("meter").clientWidth)
       for (const t of ["red", "black"] as const) {
         const el = document.querySelector('[data-probe="' + t + '"]')!;
         const a = center(el),
           color = t === "red" ? "#ec4d36" : "#172126",
           rect = $("meter").getBoundingClientRect();
-        const tip = render3D.tipLocations[t];
-        el.classList.toggle("latched", !!tip);
-        if (tip) {
-          const { x, y, angle, scale } = tip;
-          const dx = scale * Math.cos(angle),
-            dy = scale * Math.sin(angle);
-          const sx = rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
-            sy = rect.y + rect.height * 0.92;
-          const tx = x + dx * 101,
-            ty = y + dy * 101;
-          const d = `M${sx} ${sy} C${sx} ${sy + 95} ${rect.left - 30} ${sy + 70} ${rect.left - 36} ${sy - 15} S${tx + dx * 75} ${ty + dy * 75} ${tx} ${ty}`;
-          svg += `<path d="${d}" stroke="#160c08" stroke-opacity=".38" fill="none" stroke-width="10" transform="translate(2 3)"/><path d="${d}" stroke="${color}" stroke-width="7" fill="none"/><path d="${d}" stroke="#fff1ce66" stroke-width="1.6" fill="none" transform="translate(-1 -1)"/><circle cx="${x}" cy="${y}" r="10" stroke="white" stroke-width="5" fill="none"/><circle cx="${x}" cy="${y}" r="10" stroke="${color}" stroke-width="3" fill="none"/>`;
-          continue;
-        }
         svg += cord(
           {
             x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
@@ -903,25 +901,32 @@ async function graphics(on: boolean, remember = true) {
   graphicsStatus();
   try {
     if (on !== detailed) {
-      const art = on ? await import("./detailed") : undefined;
-      if (art) await art.prepare();
+      const open = on
+        ? await (await import("./detailed")).prepare()
+        : undefined;
       if (token !== graphicsRequest) return;
       // Keep the same board, undo stack and active tool through the change.
       while (fingers.size && token === graphicsRequest)
         await new Promise(requestAnimationFrame);
       if (token !== graphicsRequest) return;
-      render3D.change(art);
       detailed = on;
       document.documentElement.classList.toggle("detailed", on);
+      stage?.dispose();
+      stage = open?.(() => {
+        document.body.classList.toggle("settled", s.shelf);
+      });
       rainSound();
+      tools();
       layout();
+      stage?.glide(s.shelf, true);
     }
     if (remember) rememberGraphics(on);
   } catch (err) {
     if (token !== graphicsRequest) return;
     document.documentElement.classList.remove("detailed");
     detailed = false;
-    render3D.change();
+    stage?.dispose();
+    stage = undefined;
     layout();
     artError =
       "Simple is active. " +
@@ -1422,10 +1427,9 @@ function action(act: string) {
     case "motion":
       s.reduced = !s.reduced;
       if (s.reduced)
-        for (const id of ["mat", "bench", "shelf"])
-          $(id)
-            .getAnimations()
-            .forEach((a) => a.cancel());
+        $("bench")
+          .getAnimations()
+          .forEach((a) => a.cancel());
       settings();
       break;
     case "download":
