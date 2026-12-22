@@ -1136,7 +1136,7 @@ main:not(.course) .feedback {
   inset: 0;
   background:
     linear-gradient(#0002, #060b12b8 58%, #0b0807ef),
-    url("/attic.webp") center/cover;
+    url("./attic.webp") center/cover;
   filter: blur(3px);
 }
 #welcome [data-act="settings"] {

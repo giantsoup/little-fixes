@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { copyFile, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { join, posix } from "node:path";
 import { parseSync } from "vite";
 
@@ -29,6 +36,16 @@ function dependencies(path, bytes) {
 }
 
 const digest = (data) => createHash("sha256").update(data).digest("hex");
+// Vite hashes imports. The optional models, textures and music are loaded by name.
+const media = {};
+for (const name of (await readdir("dist/detailed")).sort()) {
+  if (name.startsWith(".")) continue;
+  const file = join("dist/detailed", name);
+  const id = digest(await readFile(file)).slice(0, 16);
+  await mkdir(join("dist/detailed", id), { recursive: true });
+  await rename(file, join("dist/detailed", id, name));
+  media[name] = id;
+}
 const all = [];
 async function visit(directory) {
   for (const entry of await readdir(join("dist", directory), {
@@ -38,6 +55,8 @@ async function visit(directory) {
     if (entry.isDirectory()) await visit(path);
     else if (
       entry.isFile() &&
+      !entry.name.startsWith(".") &&
+      path !== "index.html" &&
       path !== "offline.json" &&
       path !== "detailed.json" &&
       !path.endsWith(".map")
@@ -52,10 +71,28 @@ async function visit(directory) {
     }
   }
 }
-await copyFile("dist/index.html", "dist/start.html");
-await copyFile("dist/index.html", "dist/rain.html");
-await copyFile("dist/index.html", "dist/resistor.html");
 await visit("");
+// Stamp the same ID into the running page and the online inventory. Compute
+// it before stamping so the page never needs to contain its own digest.
+const template = await readFile("dist/index.html", "utf8");
+const build = digest(
+  template + JSON.stringify(all.map((f) => [f.path, f.hash]).sort()),
+).slice(0, 12);
+const html = template
+  .replace(
+    "</head>",
+    `<meta name="lf-build" content="${build}"><script type="application/json" id="lf-media">${JSON.stringify(media)}</script></head>`,
+  )
+  .replace(
+    /href="(\.\/(?:icons\/[^"]+|manifest.webmanifest))"/g,
+    `href="$1?v=${build}"`,
+  );
+for (const path of ["index.html", "start.html", "rain.html", "resistor.html"]) {
+  await writeFile(join("dist", path), html);
+  all.push({ path, size: Buffer.byteLength(html), hash: digest(html) });
+}
+// Network-only entry point for devices still running the original cache-first worker.
+await copyFile("dist/index.html", "dist/latest.html");
 // Shared chunks must stay in core even when the artwork also imports them.
 function reachable(entries, skipDetailed) {
   const seen = new Set(entries);
@@ -94,9 +131,11 @@ for (const required of ["index.html", "manifest.webmanifest", "sw.js"]) {
     throw new Error("Missing " + required);
 }
 const version = digest(JSON.stringify(files));
-await writeFile("dist/offline.json", JSON.stringify({ version, files }));
+await writeFile("dist/offline.json", JSON.stringify({ build, version, files }));
 console.log(
-  "Offline inventory",
+  "Build",
+  build,
+  "· Offline inventory",
   version.slice(0, 12),
   files.length,
   "files,",

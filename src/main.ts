@@ -38,11 +38,21 @@ import {
   downloadDetailed,
   removeDetailed,
   initOffline,
+  build,
+  checkUpdates,
   checkOffline,
   downloadOffline,
   removeOffline,
 } from "./offline";
 
+// A one-time entry outside the original worker’s cached launch URLs.
+if (location.pathname.endsWith("/latest.html")) {
+  history.replaceState(
+    null,
+    "",
+    new URLSearchParams(location.search).has("rain") ? "rain.html" : "./",
+  );
+}
 const previewBuild = location.pathname.endsWith("/rain.html");
 const workspace = previewBuild ? "little-fixes-rain" : "little-fixes";
 const pendingKey = workspace + ":pending";
@@ -847,7 +857,7 @@ function graphicsStatus() {
     el.disabled = packBusy || busy || !ready;
   }
   for (const el of dialog.querySelectorAll<HTMLButtonElement>(
-    '[data-act="download"],[data-act="evict"],[data-act="verify"]',
+    '[data-act="updates"],[data-act="reloadBuild"],[data-act="download"],[data-act="evict"],[data-act="verify"]',
   ))
     el.disabled = busy || packBusy;
 }
@@ -942,10 +952,45 @@ const graphicsSwitch = () =>
   btn("graphics:simple", "Simple") +
   btn("graphics:detailed", "Detailed") +
   '</div><p class="small" data-graphics-status role="status"></p>';
+let releaseMessage = "Checking for updates…",
+  nextBuild: string | undefined;
+let untouched = true;
+for (const event of ["pointerdown", "keydown"]) {
+  window.addEventListener(
+    event,
+    () => {
+      untouched = false;
+    },
+    { once: true, capture: true },
+  );
+}
+function reloadBuild(id: string) {
+  const url = new URL(location.href);
+  url.searchParams.set("build", id);
+  location.replace(url);
+}
+function onUpdate(message: string, target?: string) {
+  releaseMessage = message;
+  nextBuild = target;
+  if (nextBuild) {
+    const requested = new URL(location.href).searchParams.get("build");
+    // Never interrupt a repair or loop during an incomplete publish.
+    if (
+      untouched &&
+      !dialog.open &&
+      !document.hidden &&
+      requested !== nextBuild
+    )
+      return reloadBuild(nextBuild);
+    if (!dialog.open) toast("Update ready · Open Settings to reload");
+  }
+  offlineStatus();
+}
 function settings() {
   modalShow(
     "Workshop settings",
-    `<p class="small">${saved} · Little Fixes 0.3${previewBuild ? " · Separate playtest save" : ""}</p><h3>Graphics</h3>${graphicsSwitch()}
+    `<p class="small">${saved}${previewBuild ? " · Separate playtest save" : ""}</p>
+ <div class="row"><span class="small" id="release" role="status"></span>${btn("updates", "Check for updates")}${btn("reloadBuild", "Reload now", "dark")}</div><h3>Graphics</h3>${graphicsSwitch()}
  <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
  <div id="roomMusic"><div class="row graphics" role="group" aria-label="Music volume"><strong>Music</strong>${btn("music:off", "Off")}${btn("music:soft", "Soft")}${btn("music:full", "Full")}</div>
  <p class="small">Ease into Night · HoliznaCC0 · CC0</p></div>
@@ -965,6 +1010,18 @@ function settings() {
 function offlineStatus() {
   if (!$("status")) return;
   $("status").textContent = offline;
+  $("release").textContent = build
+    ? `Build ${build} · ${releaseMessage}`
+    : "Local development";
+  const check = dialog.querySelector<HTMLButtonElement>(
+    '[data-act="updates"]',
+  )!;
+  const reload = dialog.querySelector<HTMLButtonElement>(
+    '[data-act="reloadBuild"]',
+  )!;
+  check.hidden = !build || !!nextBuild;
+  reload.hidden = !nextBuild;
+  check.disabled = reload.disabled = busy || packBusy;
   dialog
     .querySelectorAll<HTMLButtonElement>(
       "[data-act=download],[data-act=verify],[data-act=evict]",
@@ -1442,6 +1499,17 @@ function action(act: string) {
           .forEach((a) => a.cancel());
       settings();
       break;
+    case "updates":
+      void checkUpdates();
+      return;
+    case "reloadBuild":
+      void write.then(() => {
+        if (saved !== "Saved locally") {
+          $("release").textContent =
+            "Export your progress before reloading. This session couldn’t be saved.";
+        } else if (nextBuild) reloadBuild(nextBuild);
+      });
+      return;
     case "download":
       void downloadOffline();
       return;
@@ -2068,7 +2136,7 @@ async function start() {
       if (!packBusy) packMessage = "";
       void refreshPack();
     }
-  });
+  }, onUpdate);
   window.addEventListener("resize", () => {
     cancelAnimationFrame(anim);
     anim = requestAnimationFrame(layout);

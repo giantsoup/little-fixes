@@ -1,3 +1,4 @@
+import { media } from "./media";
 import type { State } from "../game";
 import { startRain } from "./rain";
 
@@ -10,9 +11,7 @@ const loopStart = 0.86;
 const levels = { off: 0, soft: 0.025, full: 0.055 };
 
 async function soundtrack() {
-  const res = await fetch(
-    import.meta.env.BASE_URL + "detailed/ease-into-night.mp3",
-  );
+  const res = await fetch(media("ease-into-night.mp3"));
   if (!res.ok) throw Error("Missing music");
   // Decode at the file's native rate, keeping the stereo loop under 29 MB.
   const decoder = new OfflineAudioContext(2, 1, rate);

@@ -277,7 +277,11 @@ test("offline interrupted download, retry and removal preserve the workshop", as
   await p.evaluate(() => {
     const real = window.fetch;
     window.fetch = (input, init) => {
-      if (String(input).endsWith("/icons/icon-512.png")) {
+      if (
+        new URL(String(input), location.href).pathname.endsWith(
+          "/icons/icon-512.png",
+        )
+      ) {
         window.fetch = real;
         return Promise.reject(new Error("Simulated connection loss"));
       }
@@ -398,9 +402,12 @@ test("an interrupted release update preserves the previous offline build", async
       (byte) => byte.toString(16).padStart(2, "0"),
     ).join("");
     window.fetch = async (input, init) => {
-      if (String(input).endsWith("offline.json"))
+      if (
+        new URL(String(input), location.href).pathname.endsWith("offline.json")
+      )
         return Response.json(inventory);
-      if (String(input).endsWith(".glb")) throw Error("Connection dropped");
+      if (new URL(String(input), location.href).pathname.endsWith(".glb"))
+        throw Error("Connection dropped");
       return real(input, init);
     };
   });

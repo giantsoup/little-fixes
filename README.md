@@ -14,6 +14,12 @@ Detailed mode plays a light drizzle across the workshop, bench and lessons. In S
 
 For offline play, first download the game. Then choose **Save Detailed offline** and wait for **Detailed graphics ready offline**. The offline files are shared by both links in the same browser. Removing the artwork keeps the core download and saved progress. If the art is unavailable, the game falls back to Simple.
 
+## Checking for updates
+
+Open **Settings → Check for updates** while online. **Build** identifies the running game. **Up to date** means the online release matches it. Little Fixes checks on launch, on reconnect, and when returning after a minute away. If you’ve started playing, tap **Reload now** when you're ready. Your saved workshop stays in place.
+
+If you downloaded the game, updates automatically include any installed Detailed pack. The current download stays playable until the replacement has been verified. If an older version has no build number, open [the current playtest](https://giantsoup.github.io/little-fixes/latest.html?rain) or [the current workshop](https://giantsoup.github.io/little-fixes/latest.html) online. For an older Home Screen install, use **Download for offline play** inside the app once and reopen it.
+
 ## Returning players
 
 Use **Lessons** to explore the new course while keeping your workshop. **Settings → Quick practice** opens the original short tutorial. **Settings → Start fresh** resets this browser after confirmation and keeps one previous workshop locally. Export before resetting again if you need to keep more than one backup.

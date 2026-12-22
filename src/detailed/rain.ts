@@ -14,17 +14,17 @@ export function drizzle(samples: Float32Array, random = Math.random) {
     low += 0.06 * (noise - low);
     mid += 0.39 * (noise - mid);
     soft += 0.53 * (mid - low - soft);
-    if (i < samples.length) samples[i] = soft * 0.004;
+    if (i < samples.length) samples[i] = soft * 0.0055;
     else {
       const j = i - samples.length,
         a = ((Math.PI / 2) * j) / edge;
-      samples[j] = samples[j] * Math.sin(a) + soft * 0.004 * Math.cos(a);
+      samples[j] = samples[j] * Math.sin(a) + soft * 0.0055 * Math.cos(a);
     }
   }
   // Small impacts of different lengths on the pane.
   for (let start = 0; start < samples.length;) {
     const decay = (0.004 + random() * 0.013) * rate;
-    const level = 0.003 + random() ** 2 * 0.011;
+    const level = 0.0006 + random() ** 2 * 0.0022;
     const end = start + Math.ceil(decay * 5);
     let tap = 0;
     for (let i = start; i < end; i++) {
@@ -33,7 +33,7 @@ export function drizzle(samples: Float32Array, random = Math.random) {
       samples[i % samples.length] +=
         tap * level * Math.min(1, age / 28) * Math.exp(-age / decay);
     }
-    start += Math.ceil(rate * (0.006 + 0.087 * random()));
+    start += Math.ceil(rate * (0.15 + 0.2 * random()));
   }
 }
 

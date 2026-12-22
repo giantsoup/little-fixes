@@ -12,6 +12,9 @@ test("drips stay below the drizzle and the loop has no silent edge", () => {
   drizzle(bed, random);
   const average = rms(bed);
   assert.ok(average > 0.0008 && average < 0.0016);
+  // The bed contains its own pane taps. A quiet average can hide loud bursts.
+  for (let i = 0; i < bed.length; i += 480)
+    assert.ok(rms(bed.subarray(i, i + 480)) < average * 1.3);
   for (const edge of [bed.slice(0, 960), bed.slice(-960)])
     assert.ok(rms(edge) > average / 2);
   assert.ok(benchLevel > 0 && benchLevel < 1);

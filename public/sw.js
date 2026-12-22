@@ -24,7 +24,13 @@ async function serve(request, url) {
   const meta = await caches.open(prefix + "meta");
   const state = await (await meta.match(pointer))?.json();
   if (!state?.active) return;
-  const launch = url === index || url === root || url === root + "rain.html";
+  const launch = [
+    index,
+    root,
+    root + "rain.html",
+    root + "start.html",
+    root + "resistor.html",
+  ].includes(url);
   if (launch && request.mode === "navigate" && state.pending) {
     const page = await lookup(state.pending, index);
     if (page) {

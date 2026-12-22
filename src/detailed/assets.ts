@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
-const base = import.meta.env.BASE_URL + "detailed/";
+import { media } from "./media";
 const atlasOf = (name: string) =>
   name === "robot" || name === "radio" ? name : "kit";
 const missing = (name: string) =>
@@ -15,7 +15,7 @@ const missing = (name: string) =>
 
 async function picture(name: string, color = true) {
   const img = new Image();
-  img.src = base + name + ".webp";
+  img.src = media(name + ".webp");
   try {
     await img.decode();
   } catch {
@@ -32,14 +32,14 @@ async function picture(name: string, color = true) {
 export async function load() {
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const model = (name: string) =>
-    gltf.loadAsync(base + name + ".glb").catch(() => {
+    gltf.loadAsync(media(name + ".glb")).catch(() => {
       throw missing(name);
     });
   const [room, props, around, seated, above, outside, ...skins] =
     await Promise.all([
       model("room"),
       model("props"),
-      new HDRLoader().loadAsync(base + "around.hdr").catch(() => {
+      new HDRLoader().loadAsync(media("around.hdr")).catch(() => {
         throw missing("reflection");
       }),
       picture("shop"),

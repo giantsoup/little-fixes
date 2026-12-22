@@ -7,6 +7,26 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="theme-color" content="#163e38" />
+    <script>
+      // Cached HTML can reference a retired entry module. Retry once with a
+      // fresh URL even when the app itself never gets a chance to start.
+      window.addEventListener(
+        "error",
+        (event) => {
+          if (event.target?.type !== "module") return;
+          const url = new URL(location.href);
+          if (!url.searchParams.has("retry")) {
+            url.searchParams.set("retry", Date.now());
+            location.replace(url);
+          } else {
+            window.bootError?.(
+              "Couldn’t load the app. Check your connection and retry.",
+            );
+          }
+        },
+        true,
+      );
+    </script>
     <title>Little Fixes · Electronics Workshop</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icons/icon-192.png" />

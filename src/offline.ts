@@ -1,6 +1,6 @@
 type Status = (message: string, ready: boolean, busy: boolean) => void;
 type Asset = { path: string; size: number; hash: string };
-type Release = { version: string; files: Asset[] };
+type Release = { build: string; version: string; files: Asset[] };
 type State = { active?: string; pending?: string; previous?: string };
 
 const root = new URL(import.meta.env.BASE_URL, location.origin).href;
@@ -21,7 +21,11 @@ const total = (files: Asset[]) =>
 let status: Status = () => {};
 let ready = false;
 let busy = false;
-let revision = 0;
+export const build = document.querySelector<HTMLMetaElement>(
+  'meta[name="lf-build"]',
+)?.content;
+type UpdateStatus = (message: string, target?: string) => void;
+let updateStatus: UpdateStatus = () => {};
 
 async function readState(): Promise<State> {
   return (await (await meta()).match(pointer))?.json() ?? {};
@@ -99,7 +103,7 @@ async function verify(version: string, active: boolean) {
 
 async function latest() {
   return parse(
-    await fetch(inventory, {
+    await fetch(inventory + "?check=" + Date.now(), {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     }),
@@ -111,35 +115,48 @@ async function check() {
   const { active, pending } = await readState();
   if (active) {
     await verify(active, true);
-    if (pending) {
-      await verify(pending, false);
-      return "Ready offline. Reopen to use the downloaded update.";
-    }
+    if (pending) await verify(pending, false);
   }
-  const current = revision;
-  void offerDownload(active)
-    .then((message) => {
-      if (current === revision) status(message, ready, false);
-    })
-    .catch(() => {});
-  return active ? "Ready offline." : "Download the game for offline play.";
+  return checkRelease();
 }
 
-async function offerDownload(active?: string) {
+function reportBuild(id: string) {
+  if (build === id) updateStatus("Up to date");
+  else updateStatus("Update ready", id);
+}
+
+async function checkRelease() {
+  const { active, pending } = await readState();
+  updateStatus("Checking for updates…");
   const release = await latest().catch(() => undefined);
-  if (!release)
+  if (!release || !/^[a-f0-9]{12}$/.test(release.build)) {
+    if (pending) {
+      const staged = await parse(
+        await (await store(pending)).match(inventory),
+        pending,
+      );
+      if (staged.build && staged.build !== build) reportBuild(staged.build);
+      else updateStatus("Offline");
+      return "Ready offline. Reopen to use the downloaded update.";
+    }
+    updateStatus(navigator.onLine ? "Couldn’t check for updates" : "Offline");
     return active
       ? "Ready offline."
       : "Connect to Wi-Fi and download the game for offline play.";
-  if (active === release.version) return "Ready offline.";
-  if (active && (await installed(active)))
-    return "Ready offline. Download an update including Detailed artwork.";
+  }
+  if (active && release.version !== active) {
+    // Even a fresh network entry can be sharing storage with an older offline install.
+    updateStatus("Updating offline files…");
+    if (pending !== release.version) await download(release);
+    reportBuild(release.build);
+    return "Ready offline. Reopen to use the downloaded update.";
+  }
+  reportBuild(release.build);
+  if (active) return "Ready offline.";
   const needed = (await caches.has(prefix + release.version))
     ? await missing(await store(release.version), release.files)
     : release.files;
   const remaining = size(total(needed));
-  if (active)
-    return `Ready offline. Download an update (${remaining} remaining).`;
   if (needed.length < release.files.length)
     return `Resume download (${remaining} remaining).`;
   return `Download ${remaining} for offline play.`;
@@ -172,6 +189,7 @@ async function saveFiles(
   cache: Cache,
   files: Asset[],
   progress: (message: string) => void,
+  previous?: Cache,
 ) {
   const needed = await missing(cache, files);
   let left = total(needed);
@@ -182,7 +200,13 @@ async function saveFiles(
     );
     const url = root + file.path;
     try {
-      const response = await fetch(url, {
+      const existing = await previous?.match(url);
+      if (existing && (await valid(existing.clone(), file))) {
+        await cache.put(url, existing);
+        left -= file.size;
+        continue;
+      }
+      const response = await fetch(url + "?v=" + file.hash.slice(0, 16), {
         headers: { "X-Little-Fixes-Download": "1" },
         cache: "no-store",
         signal: AbortSignal.timeout(60000),
@@ -212,12 +236,16 @@ async function detailedFiles(version: string): Promise<Asset[]> {
   return manifest.json();
 }
 
-async function savePack(version: string, progress: (message: string) => void) {
+async function savePack(
+  version: string,
+  progress: (message: string) => void,
+  previous?: Cache,
+) {
   const files = await detailedFiles(version);
   if (!files.length)
     throw Error("Detailed artwork is unavailable for this release.");
   const cache = await pack(version);
-  await saveFiles(cache, files, progress);
+  await saveFiles(cache, files, progress, previous);
   const needed = await missing(cache, files);
   if (needed.length) throw Error("Could not verify " + needed[0].path);
   // Publish only a fully verified pack. Interrupted downloads remain resumable.
@@ -230,7 +258,7 @@ export async function detailedStatus(): Promise<{
 }> {
   const { active } = window.caches ? await readState() : {};
   if (!active) {
-    const response = await fetch(artwork, {
+    const response = await fetch(artwork + "?v=" + build, {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
@@ -277,24 +305,29 @@ export function removeDetailed(): Promise<void> {
   });
 }
 
-async function download() {
+async function download(release: Release) {
   void navigator.storage?.persist?.().catch(() => false);
   await control();
-  const release = await latest();
+  const state = await readState();
+  const previous =
+    state.active && state.active !== release.version ? state.active : undefined;
   const cache = await store(release.version);
   await cache.put(inventory, Response.json(release));
-  await saveFiles(cache, release.files, (message) =>
-    status(message, ready, true),
+  await saveFiles(
+    cache,
+    release.files,
+    (message) => status(message, ready, true),
+    previous ? await store(previous) : undefined,
   );
   await verify(release.version, false);
-  const state = await readState();
-  const update = state.active && state.active !== release.version;
-  if (update && state.active && (await installed(state.active))) {
-    await savePack(release.version, (message) =>
-      status("Detailed artwork · " + message, ready, true),
+  if (previous && (await installed(previous))) {
+    await savePack(
+      release.version,
+      (message) => status("Detailed artwork · " + message, ready, true),
+      await pack(previous),
     );
   }
-  const next: State = update
+  const next: State = previous
     ? { ...state, pending: release.version }
     : { active: release.version, previous: state.previous };
   await (await meta()).put(pointer, Response.json(next));
@@ -312,7 +345,7 @@ async function download() {
       await caches.delete(name);
     }
   }
-  return update
+  return previous
     ? "Ready offline. Reopen to use the downloaded update."
     : "Ready offline.";
 }
@@ -328,6 +361,7 @@ function reason(error: unknown) {
 async function run(action: () => Promise<string>) {
   if (busy) return;
   if (!("serviceWorker" in navigator) || !window.caches || !crypto.subtle) {
+    updateStatus("Update checks unavailable");
     status(
       "Open the secure game link in Safari to download for offline play.",
       false,
@@ -335,13 +369,14 @@ async function run(action: () => Promise<string>) {
     );
     return;
   }
-  revision++;
+
   busy = true;
   status("Checking offline files…", ready, true);
   let message: string;
   try {
     message = await action();
   } catch (error) {
+    updateStatus("Check failed · Try again");
     message =
       (ready ? "Ready offline. " : "") +
       reason(error) +
@@ -351,13 +386,36 @@ async function run(action: () => Promise<string>) {
   status(message, ready, false);
 }
 
-export function initOffline(onStatus: Status): void {
+export function initOffline(onStatus: Status, onUpdate: UpdateStatus): void {
   status = onStatus;
+  updateStatus = onUpdate;
   void checkOffline();
+  let lastCheck = Date.now();
+  function resume() {
+    if (document.hidden || busy) return;
+    lastCheck = Date.now();
+    void checkUpdates();
+  }
+  window.addEventListener("online", resume);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) resume();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (Date.now() - lastCheck > 60000) resume();
+  });
+}
+
+export function checkUpdates(): Promise<void> {
+  return run(checkRelease);
 }
 
 export function downloadOffline(): Promise<void> {
-  return run(download);
+  return run(async () => {
+    const release = await latest();
+    const message = await download(release);
+    reportBuild(release.build);
+    return message;
+  });
 }
 
 export function checkOffline(): Promise<void> {
