@@ -1,0 +1,36 @@
+# Little Fixes
+
+[Open the workshop](https://giantsoup.github.io/little-fixes/)
+
+Learn to trace a circuit on a 170-point breadboard. Start with a guided lamp, repair a robot’s eye and build a radio indicator from its schematic. Stamp a working ticket to unlock a sandbox copy. The radio shelf also has an experiment about current and voltage.
+
+## Controls
+
+Use landscape orientation on a tablet. A laptop mouse works too.
+
+- Choose a jumper or resistor and tap two contacts. For a jumper you can also drag between contacts. The four labeled terminals above the board are connection points.
+- Tap a plug to move that end or return the part to its bin. Drag the middle of a jumper to route it. Power must be off to edit.
+- Select a probe and tap a contact. The other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
+- Pinch with two fingers to zoom and pan. The fit button restores the full board. Open the book in the toolbar for help.
+
+## Take it offline
+
+In iPad Safari use Share → Add to Home Screen and turn on Open as Web App. Start the installed app while connected. Choose Settings → Download for offline play, wait for **Ready offline**, then check the files. Before traveling, quit, switch off all networking and relaunch from the icon. Try a repair, close and reopen to check your save.
+
+Storage belongs to the browser or installed app. Transfer progress with Settings → Export save and Import save. Keep an exported backup in Files. Clearing local data or running out of device storage can affect offline availability.
+
+## Development
+
+Use Node 24 or newer. Install with `npm ci`. Run `npm run dev` for the workbench. Use `npm run build` and `npm run preview` to exercise the offline inventory in a production build. Open the printed URL including the `/little-fixes/` project path.
+
+For the full local suite install browsers with `npx playwright install chromium webkit` and run `npm run check`. The browser tests start a local production preview. Set `LF_URL` to a deployed project URL with its trailing slash to run the same tests on a release. Two multi-touch tests use Chromium's native touch injection. Test on a physical iPad as well.
+
+GitHub Actions runs the circuit tests and TypeScript build before publishing the static output to Pages. Game content and circuit logic run locally. The optional offline download verifies a versioned file inventory before activating an update.
+
+## Model scope
+
+The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfabs.com/mini-bread-board-4-5x3-5cm.html) with [2.54 mm pitch and a 7.62 mm center span](https://www.nznelectronics.co.nz/apps/nzn/doc/solderless-breadboard-170-point/46276424138848#page=1). Each column contains two separate groups of five. There are no power rails on this board. The meter uses a [167 × 84 × 46 mm reference envelope](https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-117). The board, meter and gadgets have separate viewing scales to keep the holes and controls usable with fingers.
+
+The simulator uses ideal wires, a fixed 5 V supply, resistors and one simplified LED with a 2 V forward drop. It models continuity as a direct connection and trips on a short or overload. The game is an educational DC model. Component tolerances, temperature and the gadgets’ internal electronics are outside this release.
+
+Third-party notices are in the notices folder.

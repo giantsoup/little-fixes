@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#163e38" />
+    <title>Little Fixes · Electronics Workshop</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <style>
+      body {
+        margin: 0;
+        background: #204e45;
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        background: #163e38;
+        color: #fff8e5;
+        font: 600 20px system-ui;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        z-index: 30;
+      }
+      #boot[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot">
+      <h1>Little Fixes</h1>
+      <span id="loading">Loading workshop tools…</span
+      ><button hidden id="retry" onclick="location.reload()">Retry</button>
+    </div>
+    <header>
+      <div class="logo">
+        <svg viewBox="0 0 40 40">
+          <rect width="40" height="40" rx="11" fill="#f76b40" />
+          <path
+            d="M9 12h7v16h9m6-16h-7v8h7"
+            stroke="#fff5de"
+            stroke-width="3"
+            stroke-linejoin="round"
+            fill="none"
+          />
+          <g fill="#fff5de">
+            <circle cx="9" cy="12" r="3" />
+            <circle cx="25" cy="28" r="3" />
+            <circle cx="31" cy="12" r="3" />
+            <circle cx="31" cy="20" r="3" />
+          </g></svg
+        >Little Fixes
+      </div>
+      <nav id="nav"></nav>
+      <div id="actions"></div>
+    </header>
+    <div id="mat"></div>
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <main>
+      <section id="shelf"></section>
+      <section id="bench">
+        <aside id="note"></aside>
+        <section id="middle">
+          <div id="space">
+            <div id="gadget"></div>
+            <div id="board">
+              <div id="markers"></div>
+              <div id="contacts"></div>
+            </div>
+          </div>
+          <div id="message" role="status"></div>
+          <div id="rack"></div>
+        </section>
+        <aside id="tools">
+          <div id="supply"></div>
+          <div id="meter"></div>
+          <div id="probes"></div>
+        </aside>
+      </section>
+    </main>
+    <svg id="leads" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="floating"></div>
+    <div id="glass" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="dialog"></dialog>
+    <input type="file" id="file" accept=".json,application/json" hidden />
+    <script>
+      function bootError(e) {
+        if (!document.getElementById("boot").hidden) {
+          document.getElementById("loading").textContent =
+            "Workshop could not start. " + e;
+          document.getElementById("retry").hidden = false;
+        }
+      }
+      window.addEventListener("error", (e) =>
+        bootError(e.message || "Check your connection and try again."),
+      );
+      window.addEventListener("unhandledrejection", (e) =>
+        bootError(e.reason?.message || e.reason),
+      );
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,1459 @@
+import "./style.css";
+import { get, set, createStore } from "idb-keyval";
+import {
+  board,
+  checked,
+  fresh,
+  edge,
+  example,
+  points,
+  letters,
+  dist,
+  isHole,
+  nameOf,
+  midpoint,
+  kind,
+  values,
+  fits,
+  type State,
+  type Board,
+  type XY,
+  type Job,
+} from "./game";
+import { solve, type Part } from "./circuit";
+import { btn, ib, icon, sample, note, escape, ohm } from "./ui";
+import { scene } from "./scene";
+import {
+  initOffline,
+  checkOffline,
+  downloadOffline,
+  removeOffline,
+} from "./offline";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const dialog = $<HTMLDialogElement>("dialog"),
+  main = document.querySelector("main")!;
+let s = fresh(),
+  b = s.boards.practice,
+  res = solve(b.parts, false),
+  render3D: ReturnType<typeof scene>;
+let selected = "",
+  tool = "",
+  first = "",
+  moving = "",
+  reveal = "",
+  showDiagram = true,
+  strip = "",
+  undo: Board[] = [];
+let saved = "Saved locally",
+  offline = "Checking offline files…",
+  busy = false,
+  ready = false,
+  modal = "",
+  prior: State | undefined;
+let audio: AudioContext | undefined,
+  store: ReturnType<typeof createStore> | undefined,
+  write = Promise.resolve(),
+  initialized = false;
+let toastTimer = 0,
+  anim = 0;
+const group = (id: string) =>
+  isHole(id) ? (id[0] < "F" ? "T" : "B") + id.slice(1) : "";
+const partAt = (id: string) => b.parts.find((p) => p.a === id || p.b === id);
+const selectedPart = () => b.parts.find((p) => p.id === selected);
+const practice = () => s.job === "practice";
+const compare = () => s.job === "compare";
+const free = () => s.job.endsWith("Lab");
+const pass = () =>
+  b.power &&
+  res.ledMA > 0.1 &&
+  (s.job === "robot" ||
+    (s.job === "radio" && res.ledMA >= 4 && res.ledMA <= 5 && b.measured));
+function toast(text: string) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (t.hidden = true), 3400);
+}
+function beep(hz = 420, duration = 0.09) {
+  if (!audio || s.mute) return;
+  const osc = audio.createOscillator(),
+    gain = audio.createGain(),
+    now = audio.currentTime;
+  osc.frequency.value = hz;
+  gain.gain.setValueAtTime(0.045, now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain).connect(audio.destination);
+  osc.start();
+  osc.stop(now + duration);
+}
+function save() {
+  if (!store || !initialized) return;
+  const snapshot = structuredClone(s);
+  // A reload can interrupt an asynchronous IndexedDB write even after a successful drop.
+  const record = JSON.stringify(snapshot);
+  try {
+    localStorage.setItem("little-fixes:pending", record);
+  } catch {}
+  write = write
+    .then(() => set("workshop", snapshot, store))
+    .then(() => {
+      try {
+        if (localStorage.getItem("little-fixes:pending") === record)
+          localStorage.removeItem("little-fixes:pending");
+      } catch {}
+      saved = "Saved locally";
+    })
+    .catch(() => {
+      saved = "Save failed";
+      toast("Progress is only in this tab. Export a backup from Settings.");
+      header();
+    });
+}
+function clearTools() {
+  tool = first = selected = moving = strip = reveal = "";
+  $("glass").hidden = true;
+  $("floating").innerHTML = "";
+}
+function snapshot() {
+  undo.push(structuredClone(b));
+  if (undo.length > 60) undo.shift();
+}
+function changeJob(j: Job) {
+  if (practice() && j !== "practice" && s.step < 4) s.step = 4;
+  const was = s.shelf;
+  if ((j === "robot" || j === "radio") && !s.done.includes(j)) s.returnJob = j;
+  s.job = j;
+  b = s.boards[j];
+  s.shelf = s.collapsed = false;
+  undo = [];
+  clearTools();
+  showDiagram = true;
+  update();
+  if (was) zoomScene();
+}
+function zoomScene() {
+  const bench = $("bench");
+  bench.getAnimations().forEach((a) => a.cancel());
+  if (s.reduced) return;
+  const el = $("bench");
+  const a = el.animate(
+    [
+      {
+        transform: s.shelf
+          ? "scale(1)"
+          : "scale(.54) perspective(2500px) rotateX(8deg)",
+      },
+      {
+        transform: s.shelf
+          ? "scale(.54) perspective(2500px) rotateX(8deg)"
+          : "scale(1)",
+      },
+    ],
+    { duration: 325, easing: "ease-out" },
+  );
+  const frame = () => {
+    draw();
+    if (a.playState === "running") requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function workshop() {
+  if (practice() && s.step < 4)
+    return toast("Finish or skip practice to unlock the workshop.");
+  s.shelf = !s.shelf;
+  clearTools();
+  update();
+  zoomScene();
+}
+function fit() {
+  b.x = b.y = 0;
+  b.zoom = 1;
+  update();
+}
+function header() {
+  $("nav").innerHTML =
+    btn("bench", "Bench", !s.shelf ? "on" : "", "Wrench") +
+    btn("shop", "Workshop", s.shelf ? "on" : "", "Store");
+  $("actions").innerHTML =
+    '<span class="saved">' +
+    icon("Check") +
+    saved +
+    "</span>" +
+    (!s.shelf
+      ? ib("undo", "Undo", "Undo2") +
+        ib("zoom", "Zoom board", "ZoomIn") +
+        ib("fit", "Fit board", "Scan") +
+        '<span class="separator"></span>'
+      : "") +
+    ib("help", "How to play", "BookOpen") +
+    ib("sound", s.mute ? "Unmute" : "Mute", s.mute ? "VolumeX" : "Volume2") +
+    ib("settings", "Settings", "Settings");
+}
+function hints() {
+  const n = res.continuity;
+  const loose = b.parts.find((p) => p.id === "j");
+  const explain =
+    "Match both ends to the same numbered strips as the leads. The center gap splits each column.";
+  const check =
+    "With power off, check continuity from the LED − lead to 0 V. Separate columns read open.";
+  let fix =
+    "Try a jumper from E11 to E16 with the other parts in their original positions.";
+  if (loose && n("cathode", loose.a) && !n("-", loose.b)) {
+    const g = b.parts.find((p) => p.a === "-" || p.b === "-");
+    if (g) {
+      const hole = g.a === "-" ? g.b : g.a;
+      fix =
+        "Move " +
+        nameOf(loose.b) +
+        " into a free hole in the same strip as " +
+        hole +
+        ".";
+    }
+  }
+  if (s.job === "robot" && n("cathode", "-"))
+    return [
+      "The return path is connected. Can current reach LED +?",
+      "Check that +5 V connects to the resistor and the opposite end reaches LED +.",
+      "Try +5 V to A2, a 680 Ω resistor from D2 to D7, and LED + to A7. Then switch on.",
+    ];
+  return s.job === "robot"
+    ? ["Trace the path from LED − back to 0 V. Where does it stop?", check, fix]
+    : [
+        explain,
+        "Use a 680 Ω resistor. Connect +5 V to one side and LED + to the other. Return LED − to 0 V.",
+        "Example layout · +5 V → A2, 680 Ω D2 → D7, LED + → A7, LED − → A11, jumper E11 → E16, 0 V → A16. Switch on and measure D2 to D7.",
+      ];
+}
+function describe() {
+  const p = selectedPart();
+  if (b.trip && !tool && !moving && !selected)
+    return escape(b.trip) + " Fix the wiring, then retry.";
+  if (tool === "red" || tool === "black")
+    return (
+      "Touch a test point for the " +
+      tool +
+      " probe." +
+      (b[tool] ? btn(tool, "Put away") : "")
+    );
+  if (tool === "reveal") return "Tap a hole to see its connected strip.";
+  if (moving)
+    return (
+      "Move " +
+      nameOf(moving) +
+      " to a free contact. " +
+      btn("remove", "Return to bin") +
+      btn("cancel", "Cancel")
+    );
+  if (p)
+    return (
+      (p.ohms ? ohm(p.ohms) : "Jumper") +
+      " · " +
+      nameOf(p.a) +
+      " → " +
+      nameOf(p.b) +
+      " " +
+      btn("remove", "Return to bin") +
+      btn("cancel", "Done")
+    );
+  if (first) return nameOf(first) + " → choose the second contact.";
+  if (tool)
+    return (
+      "Pick the first " +
+      (tool === "wire" ? "contact." : "hole for the " + tool + " Ω resistor.")
+    );
+  if (practice())
+    return [
+      "Tap E11 to reveal the strip",
+      "Connect E11 to E16",
+      "Black on D11 • Red on D16",
+      "Switch on the 5 V supply",
+      "The light is on!",
+    ][s.step];
+  if (pass()) return "It works! Inspect your circuit or stamp the ticket.";
+  if (b.power && s.job === "radio" && res.ledMA >= 4 && res.ledMA <= 5)
+    return "Set the meter to V. Probe both ends of your resistor.";
+  if (b.power)
+    return res.ledMA > 0.1
+      ? "LED current · " + res.ledMA.toFixed(2) + " mA"
+      : "The light is dark. Check the loop and polarity.";
+  if (compare()) return "Use the notebook controls to change the circuit.";
+  return free()
+    ? "Experiment on a copy · power off"
+    : s.job === "robot"
+      ? "Tap a lead to move it, or test with the probes."
+      : "Choose a part below, then tap two contacts.";
+}
+function instruction() {
+  $("message").innerHTML =
+    "<span>" +
+    describe() +
+    "</span>" +
+    ((tool || first || moving) && !selectedPart()
+      ? btn("cancel", "Cancel")
+      : "");
+  const p = selectedPart();
+  $("rack").innerHTML =
+    [0, ...values]
+      .map((v) => {
+        const k = v ? String(v) : "wire";
+        return btn(
+          "part:" + k,
+          sample(v) + (v ? ohm(v) : "Jumper"),
+          (tool === k ? "active " : "") +
+            (p && (p.ohms || 0) === v ? "home" : ""),
+          undefined,
+          'data-bin="' + k + '"',
+        );
+      })
+      .join("") +
+    btn(
+      "reveal",
+      "Strips",
+      tool === "reveal" || strip ? "active" : "",
+      "Eye",
+      s.job === "radio"
+        ? 'disabled title="Try the rebuild without strip hints"'
+        : "",
+    );
+}
+function reading() {
+  const probes = b.red && b.black;
+  if (b.mode === "C")
+    return b.power
+      ? ["OFF?", "TURN POWER OFF"]
+      : !probes
+        ? ["— —", "CONTINUITY"]
+        : res.continuity(b.red, b.black)
+          ? ["0 Ω", "CONNECTED"]
+          : ["OL", "OPEN"];
+  const v = probes ? res.voltage(b.red, b.black) : null;
+  return !probes
+    ? ["— —", "DC VOLTS"]
+    : !b.power
+      ? ["0.00", "POWER OFF"]
+      : v == null
+        ? ["— —", "FLOATING"]
+        : [v.toFixed(2), "V DC"];
+}
+function tools() {
+  $("supply").innerHTML = btn(
+    "power",
+    '5 V <span class="switch"><i></i></span> ' +
+      (b.power ? "ON" : b.trip ? "RESET" : "OFF"),
+    b.power ? "live" : "",
+    "Power",
+    'aria-label="Toggle power"',
+  );
+  const [v, message] = reading();
+  $("meter").innerHTML =
+    '<div class="brand">FLUFF 17</div><div id="screen" role="status">' +
+    v +
+    "<b>" +
+    message +
+    "</b></div>" +
+    btn(
+      "C",
+      "Ω )))",
+      "mode C " + (b.mode === "C" ? "active" : ""),
+      undefined,
+      'aria-label="Continuity"',
+    ) +
+    btn(
+      "V",
+      "V ⎓",
+      "mode V " + (b.mode === "V" ? "active" : ""),
+      undefined,
+      'aria-label="DC voltage"',
+    ) +
+    ib("dial", "Turn dial", "RotateCcw").replace(
+      'class=""',
+      'class="dial" style="color:transparent"',
+    ) +
+    '<span class="jack" style="left:4%">COM</span><span class="jack" style="right:4%">V Ω</span>';
+  $("probes").innerHTML = (["black", "red"] as const)
+    .map((t) =>
+      btn(
+        t,
+        `<svg viewBox="0 0 100 20"><path d="M1 10H28" stroke="#c2caca" stroke-width="3"/><path d="M16 10L40 4H95V16H40Z" fill="${t === "red" ? "#fa563d" : "#131c20"}"/><path d="M44 1v18" stroke="${t === "red" ? "#e34129" : "#1a2125"}" stroke-width="5"/></svg>` +
+          (b[t] ? nameOf(b[t]) : t === "red" ? "Red" : "Black"),
+        tool === t ? "active" : "",
+        undefined,
+        'aria-label="' + t + ' probe" data-probe="' + t + '"',
+      ),
+    )
+    .join("");
+}
+function shelf() {
+  const robot = s.done.includes("robot"),
+    radio = s.done.includes("radio");
+  $("shelf").innerHTML = s.shelf
+    ? `<article><div class="eyebrow" style="color:#bbe1cf">Repair shop</div><h2>Little Fixes</h2><p>${s.done.length} of 2 restored</p>${btn("replay", "Practice", "soft", "BookOpen")}</article>` +
+      (["robot", "radio"] as const)
+        .map((k, i) => {
+          const locked = i && !robot,
+            done = s.done.includes(k);
+          return `<article><div id="s-${k}" class="stand">${done ? "" : icon(locked ? "LockKeyhole" : "Wrench")}</div><b>${i ? "Pocket radio" : "The dark eye"}</b><div class="row">${locked ? "Repair the robot first" : btn("job:" + k + (done ? "Lab" : ""), done ? "Experiment" : "Take job", done ? "soft" : "orange")}${i && radio ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
+        })
+        .join("") +
+      btn("bench", "<span>Resume bench ↘</span>", "resume")
+    : "";
+}
+function update(persist = true) {
+  res = solve(b.parts, b.power);
+  if (res.trip) {
+    b.trip = res.trip;
+    b.power = false;
+    res = solve(b.parts, false);
+    beep(100, 0.4);
+  }
+  if (
+    s.job === "radio" &&
+    b.power &&
+    res.ledMA >= 4 &&
+    res.ledMA <= 5 &&
+    b.mode === "V" &&
+    b.red &&
+    b.black &&
+    b.parts.some(
+      (p) =>
+        p.ohms &&
+        ((res.continuity(b.red, p.a) && res.continuity(b.black, p.b)) ||
+          (res.continuity(b.red, p.b) && res.continuity(b.black, p.a))) &&
+        Math.abs(res.voltage(p.a, p.b) ?? 0) > 0.01,
+    )
+  ) {
+    b.measured = true;
+    b.measuredV = Math.abs(res.voltage(b.red, b.black) ?? 0);
+  }
+  if (practice()) {
+    if (s.step === 1 && res.continuity("E11", "E16")) s.step = 2;
+    if (
+      s.step === 2 &&
+      !b.power &&
+      b.mode === "C" &&
+      ((group(b.red) === "T11" && group(b.black) === "T16") ||
+        (group(b.black) === "T11" && group(b.red) === "T16")) &&
+      res.continuity(b.red, b.black)
+    )
+      s.step = 3;
+    if (s.step === 3 && res.ledMA > 0.1) s.step = 4;
+  }
+  main.className = (s.shelf ? "shop " : "") + (s.collapsed ? "closed" : "");
+  header();
+  shelf();
+  tools();
+  instruction();
+  $("note").innerHTML = note(
+    s,
+    b,
+    pass(),
+    res.ledMA,
+    hints(),
+    reveal,
+    showDiagram,
+  );
+  layout();
+  if (persist) save();
+}
+function layout() {
+  const el = $("space"),
+    w = el.clientWidth,
+    h = el.clientHeight;
+  const scale = Math.min(w / 50, h / 55) * b.zoom;
+  const size = scale * 45;
+  const x = w / 2 + b.x * scale,
+    y = h / 2 + 6.8 * scale + b.y * scale;
+  Object.assign($("board").style, {
+    width: size + "px",
+    top: y + "px",
+    left: x + "px",
+    fontSize: Math.max(10, scale * 1.16) + "px",
+  });
+  const k = kind(s.job),
+    gw = scale * (k === "practice" ? 13 : k === "robot" ? 11 : 16);
+  Object.assign($("gadget").style, {
+    width: gw + "px",
+    height: (k === "robot" ? gw : gw * 0.65) + "px",
+    left: x + "px",
+    top: y - 28.6 * scale + "px",
+  });
+  let labels = "";
+  for (let i = 1; i <= 17; i++)
+    for (const top of [-16.65, 16.64])
+      labels +=
+        '<span class="label" style="' +
+        pos(points["A" + i].x, top) +
+        '">' +
+        i +
+        "</span>";
+  for (const l of letters)
+    for (const dx of [-21.8, 21.8])
+      labels +=
+        '<span class="label" style="' +
+        pos(dx, points[l + 1].y) +
+        '">' +
+        l +
+        "</span>";
+  $("markers").innerHTML = labels;
+  markers();
+  draw();
+}
+function pos(x: number, y: number) {
+  return (
+    "left:" + (50 + (x / 45) * 100) + "%;top:" + (50 + (y / 35) * 100) + "%"
+  );
+}
+function markers() {
+  let targets: string[] = [];
+  if (practice())
+    targets = [
+      ["E11"],
+      ["E11", "E16"],
+      [b.black ? "" : "D11", b.red ? "" : "D16"],
+      [],
+      [],
+    ][s.step];
+  if (s.job === "robot" && b.hint === 3) targets = ["E15", "E16"];
+  $("contacts").innerHTML = Object.entries(points)
+    .map(([id, p]) => {
+      const is = isHole(id);
+      const css =
+        (is ? "spot" : "terminal") +
+        (strip && group(id) === strip ? " strip" : "") +
+        (targets.includes(id) ? " target" : "") +
+        (first === id ? " start" : "") +
+        (partAt(id)?.id === selected ? " sel" : "");
+      return (
+        '<span class="' +
+        css +
+        '" data-contact="' +
+        id +
+        '" style="' +
+        pos(p.x, p.y) +
+        ";--col:" +
+        (id === "+" || id === "anode" ? "#fb6543" : "#243234") +
+        '" aria-label="' +
+        nameOf(id) +
+        '">' +
+        (is ? "" : nameOf(id)) +
+        "</span>"
+      );
+    })
+    .join("");
+}
+const center = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+};
+function screen(p: XY) {
+  const r = $("board").getBoundingClientRect();
+  return {
+    x: r.x + r.width / 2 + (p.x * r.width) / 45,
+    y: r.y + r.height / 2 + (p.y * r.height) / 35,
+  };
+}
+function local(p: XY) {
+  const r = $("board").getBoundingClientRect();
+  return {
+    x: ((p.x - r.x - r.width / 2) * 45) / r.width,
+    y: ((p.y - r.y - r.height / 2) * 35) / r.height,
+  };
+}
+function draw() {
+  render3D(b, s.job, res.ledMA, s.shelf, s.done);
+  let svg = "";
+  const cord = (a: XY, z: XY, color: string, probe = false) => {
+    const d = probe
+      ? " C" +
+        (a.x + 8) +
+        " " +
+        (a.y + 66) +
+        " " +
+        (z.x + 125) +
+        " " +
+        (z.y + 65) +
+        " " +
+        z.x +
+        " " +
+        z.y
+      : " Q " + z.x + " " + a.y + " " + z.x + " " + z.y;
+    return (
+      '<path d="M' +
+      a.x +
+      " " +
+      a.y +
+      d +
+      '" fill="none" stroke="' +
+      color +
+      '" stroke-width="' +
+      (s.shelf ? 2 : 4) +
+      '"/>'
+    );
+  };
+  if (!s.shelf) {
+    const clip = $("space").getBoundingClientRect();
+    svg +=
+      '<defs><clipPath id="matclip"><rect x="' +
+      clip.x +
+      '" y="' +
+      clip.y +
+      '" width="' +
+      clip.width +
+      '" height="' +
+      clip.height +
+      '"/></clipPath></defs><g clip-path="url(#matclip)">';
+    for (const id of ["anode", "cathode"]) {
+      const p = screen(points[id]),
+        r = $("gadget").getBoundingClientRect();
+      svg += cord(
+        { x: r.x + r.width * (id === "anode" ? 0.28 : 0.72), y: r.bottom - 2 },
+        { x: p.x, y: p.y - $("board").clientWidth / 30 },
+        id === "anode" ? "#f66945" : "#17292d",
+      );
+    }
+    svg += "</g>";
+    for (const t of ["red", "black"] as const) {
+      const el = document.querySelector('[data-probe="' + t + '"]')!;
+      const a = center(el),
+        color = t === "red" ? "#ec4d36" : "#172126",
+        rect = $("meter").getBoundingClientRect();
+      svg += cord(
+        {
+          x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
+          y: rect.y + 0.88 * rect.height,
+        },
+        { x: a.x, y: a.y - 30 },
+        color,
+      );
+      if (!b[t]) continue;
+      const z = screen(points[b[t]]);
+      if (
+        z.x < clip.left ||
+        z.x > clip.right ||
+        z.y < clip.top ||
+        z.y > clip.bottom
+      )
+        continue;
+      svg +=
+        cord(
+          { x: a.x - 25, y: a.y },
+          { x: z.x + 57, y: z.y + 64 },
+          color,
+          true,
+        ) +
+        `<g transform="translate(${z.x},${z.y}) rotate(48)"><circle r="8" fill="none" stroke="#fff" stroke-width="5"/><circle r="8" fill="none" stroke="${color}" stroke-width="3"/><path d="M0 0H23" stroke="#a3b5b5" stroke-width="4"/><path d="M14 0L36 -6H88V6H36Z" fill="${color}"/><rect x="38" y="-10" width="5" height="20" rx="1" fill="${color}"/></g>`;
+    }
+  }
+  $("leads").innerHTML = svg;
+}
+function modalShow(title: string, content: string, mode = "") {
+  modal = mode;
+  dialog.innerHTML =
+    '<div class="topline"><h2>' +
+    title +
+    "</h2>" +
+    ib("close", "Close", "X") +
+    "</div>" +
+    content;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function settings() {
+  modalShow(
+    "Workshop settings",
+    `<p class="small">${saved} · Little Fixes 0.1</p>
+ <div class="row">${btn("sound", s.mute ? "Sound off" : "Sound on", "", s.mute ? "VolumeX" : "Volume2")}${btn("motion", "Reduce motion " + (s.reduced ? "on" : "off"))}</div>
+ <div class="rule"></div><h3>Offline play</h3>
+ <p class="small">In Safari, tap Share → Add to Home Screen. Enable Open as Web App. Open the new icon and download here before you travel.</p>
+ <p id="status" role="status"></p><div class="row">${btn("download", "Download for offline play", "dark", "Download")}${btn("verify", "Check files")}${btn("evict", "Remove download", "warn")}</div>
+ <div class="rule"></div><h3>Transfer your progress</h3><p class="small">Safari and the Home Screen app use separate saves. Export here, then import the file in the other app.</p>
+ <div class="row">${btn("export", "Export save", "", "Download")}${btn("import", "Import save", "", "Upload")}</div><div class="rule"></div>
+ <div class="row">${btn("replay", "Replay practice", "", "RotateCcw")}${btn("help", "How to play", "", "BookOpen")}</div>`,
+    "settings",
+  );
+  offlineStatus();
+}
+function offlineStatus() {
+  if (!$("status")) return;
+  $("status").textContent = offline;
+  dialog
+    .querySelectorAll<HTMLButtonElement>(
+      "[data-act=download],[data-act=verify],[data-act=evict]",
+    )
+    .forEach((el) => {
+      el.disabled = busy;
+      if (el.dataset.act === "evict") el.hidden = !ready;
+    });
+}
+function calc() {
+  modalShow(
+    "Pick a resistor",
+    `<p>The LED drops 2 V. That leaves 5 − 2 = 3 V across the series resistor. Divide voltage by resistance to find current.</p>
+ <label>Resistance <input id="ohms" type="number" value="680" min="1" max="99999"> Ω</label><h3 id="result"></h3><p>For this radio, aim for 4–5 mA. Changing the resistor changes the amount of current.</p><div class="row">${values.map((v) => btn("calc:" + v, ohm(v))).join("")}</div>`,
+  );
+  const input = $<HTMLInputElement>("ohms");
+  input.oninput = () => {
+    $("result").textContent =
+      input.valueAsNumber > 0
+        ? "3 V ÷ " +
+          input.value +
+          " Ω = " +
+          (3000 / input.valueAsNumber).toFixed(2) +
+          " mA"
+        : "Enter a positive resistance.";
+  };
+  input.dispatchEvent(new Event("input"));
+}
+function replay() {
+  if (!practice() && !free() && !compare()) s.returnJob = s.job;
+  s.step = 0;
+  s.boards.practice = board("practice");
+  changeJob("practice");
+}
+function finishPractice() {
+  s.step = 4;
+  if (s.done.includes("radio")) {
+    changeJob("radioLab");
+    workshop();
+  } else changeJob(s.returnJob);
+}
+function skip() {
+  clearTools();
+  if (s.step === 0) {
+    strip = "T11";
+    tool = "wire";
+  }
+  if (s.step === 1) {
+    s.boards.practice = b = board("practice");
+    b.parts.push(edge("j", "E11", "E16"));
+  }
+  if (s.step === 2) {
+    b.mode = "C";
+    b.power = false;
+    b.black = "D11";
+    b.red = "D16";
+    beep(800);
+  }
+  if (s.step === 3) {
+    b.power = true;
+    beep();
+  }
+  s.step++;
+  update();
+}
+function togglePower() {
+  clearTools();
+  b.power = !b.power;
+  b.trip = "";
+  beep(b.power ? 550 : 220);
+  update();
+  if (res.ledMA > 0) {
+    setTimeout(() => beep(760, 0.2), 100);
+    setTimeout(() => beep(kind(s.job) === "robot" ? 1100 : 940, 0.13), 215);
+  }
+}
+function attach(t: "red" | "black", id: string) {
+  b[t] = id;
+  clearTools();
+  if (!b.red || !b.black) tool = t === "red" ? "black" : "red";
+  update();
+  if (
+    b.mode === "C" &&
+    !b.power &&
+    b.red &&
+    b.black &&
+    res.continuity(b.red, b.black)
+  )
+    beep(940, 0.28);
+}
+function allowEdit() {
+  if (b.power) {
+    toast("Switch the 5 V supply off before rewiring.");
+    return false;
+  }
+  if (compare()) {
+    toast("Use the order and branch buttons for this experiment.");
+    return false;
+  }
+  return true;
+}
+function commit() {
+  clearTools();
+  b.trip = "";
+  b.measured = false;
+  if (
+    practice() &&
+    s.step >= 2 &&
+    !solve(b.parts, false).continuity("E11", "E16")
+  )
+    s.step = 1;
+  beep(350, 0.06);
+  update();
+}
+function place(a: string, z: string) {
+  if (!allowEdit()) return;
+  const p = moving ? selectedPart() : undefined;
+  const rest = p ? b.parts.filter((q) => q !== p) : b.parts;
+  const v = p ? p.ohms : Number(tool) || undefined;
+  const why = fits(rest, a, z, v);
+  if (why) return toast(why);
+  if (
+    practice() &&
+    (!["E11", "E16"].includes(a) ||
+      !["E11", "E16"].includes(z) ||
+      v ||
+      s.step !== 1)
+  ) {
+    clearTools();
+    update();
+    return toast(
+      "Follow the marked points in practice. Free play unlocks after a repair.",
+    );
+  }
+  snapshot();
+  if (p) {
+    if (p.a === moving) p.a = z;
+    else p.b = z;
+    p.bend = 0;
+  } else b.parts.push(edge(crypto.randomUUID(), a, z, v));
+  commit();
+}
+function contact(id: string) {
+  if (tool === "red" || tool === "black") return attach(tool, id);
+  if (practice() && s.step === 0 && group(id) !== "T11")
+    return toast("Find E11, the orange ring on the fifth row.");
+  if (tool === "reveal" || (practice() && s.step === 0)) {
+    if (!isHole(id)) return toast("Touch a numbered breadboard hole.");
+    strip = group(id);
+    if (practice() && s.step === 0 && strip === "T11") {
+      s.step = 1;
+      tool = "wire";
+    }
+    update();
+    return;
+  }
+  if (moving && first) {
+    if (id === moving) {
+      clearTools();
+      return update();
+    }
+    return place(first, id);
+  }
+  if (first) {
+    if (first === id) {
+      clearTools();
+      return update();
+    }
+    return place(first, id);
+  }
+  const p = partAt(id);
+  if (p) {
+    if (tool)
+      return toast("That contact is occupied. Pick a free hole on the strip.");
+    if (practice()) return toast("Use the marked hole or a meter probe.");
+    if (!allowEdit()) return;
+    selected = p.id;
+    moving = id;
+    first = p.a === id ? p.b : p.a;
+    update();
+    return;
+  }
+  if (!allowEdit()) return;
+  if (practice() && s.step !== 1)
+    return toast("Follow the current practice step.");
+  if (selectedPart()) clearTools();
+  if (!tool) tool = "wire";
+  first = id;
+  strip = "";
+  update();
+}
+function selectTool(k: string) {
+  if (!allowEdit()) return;
+  if (practice() && k !== "wire")
+    return toast(
+      "Use a jumper in practice. Choose resistors in the radio job.",
+    );
+  clearTools();
+  tool = k;
+  update();
+}
+function remove() {
+  if (practice() || !selectedPart() || !allowEdit()) return;
+  snapshot();
+  b.parts = b.parts.filter((p) => p.id !== selected);
+  commit();
+}
+function action(act: string) {
+  const [k, v] = act.split(":");
+  switch (k) {
+    case "shop":
+      if (!s.shelf) workshop();
+      return;
+    case "bench":
+      if (s.shelf) workshop();
+      return;
+    case "collapse":
+      s.collapsed = !s.collapsed;
+      break;
+    case "settings":
+      return settings();
+    case "close":
+      dialog.close();
+      return;
+    case "help":
+      return modalShow(
+        "Bench guide",
+        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Tap a probe and a contact. Probes stay put. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p>",
+      );
+    case "sound":
+      s.mute = !s.mute;
+      if (!s.mute) beep();
+      if (dialog.open) settings();
+      break;
+    case "motion":
+      s.reduced = !s.reduced;
+      settings();
+      break;
+    case "download":
+      void downloadOffline();
+      return;
+    case "verify":
+      void checkOffline();
+      return;
+    case "evict":
+      if (confirm("Remove offline files? Your saved workshop stays here."))
+        void removeOffline();
+      return;
+    case "import":
+      $("file").click();
+      return;
+    case "export": {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(s)], { type: "application/json" }),
+      );
+      link.download = "little-fixes.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      return;
+    }
+    case "replace":
+      if (prior) {
+        s = prior;
+        prior = undefined;
+        b = s.boards[s.job];
+        undo = [];
+        clearTools();
+        dialog.close();
+        toast("Workshop restored.");
+      }
+      break;
+    case "fit":
+      return fit();
+    case "zoom":
+      b.zoom = b.zoom === 1 ? 1.45 : 1;
+      pan(0, 0);
+      break;
+    case "hint":
+      b.hint = (b.hint + 1) % 4;
+      break;
+    case "diagram":
+      showDiagram = !showDiagram;
+      break;
+    case "guess":
+      b.guess = v;
+      break;
+    case "calc":
+      if (!v) return calc();
+      else {
+        const el = $<HTMLInputElement>("ohms");
+        el.value = v;
+        el.dispatchEvent(new Event("input"));
+        return;
+      }
+    case "undo":
+      if (b.power) return toast("Switch off before undoing wiring.");
+      if (!undo.length) return toast("No wiring changes to undo.");
+      b = s.boards[s.job] = undo.pop()!;
+      commit();
+      return;
+    case "skip":
+      return skip();
+    case "finishPractice":
+      return finishPractice();
+    case "replay":
+      dialog.close();
+      return replay();
+    case "reset":
+      if (confirm("Reset this circuit? Other work will stay saved.")) {
+        s.boards[s.job] = free()
+          ? structuredClone(s.boards[kind(s.job)])
+          : board(s.job);
+        changeJob(s.job);
+      }
+      return;
+    case "job":
+      return changeJob(v as Job);
+    case "back":
+      if (s.done.includes("radio")) return workshop();
+      return changeJob(s.done.includes("robot") ? "radio" : "robot");
+    case "stamp": {
+      if (!pass() || (s.job !== "robot" && s.job !== "radio")) return;
+      const j = s.job;
+      if (!s.done.includes(j)) {
+        s.done.push(j);
+        s.boards[(j + "Lab") as Job] = structuredClone(b);
+      }
+      beep(640);
+      changeJob(j === "robot" ? "radio" : "radioLab");
+      workshop();
+      return;
+    }
+    case "power":
+      return togglePower();
+    case "part":
+      return selectTool(v);
+    case "C":
+    case "V":
+    case "dial":
+      b.mode = k === "dial" ? (b.mode === "C" ? "V" : "C") : k;
+      beep();
+      break;
+    case "red":
+    case "black": {
+      const was = tool;
+      clearTools();
+      if (was === k && b[k]) b[k] = "";
+      else tool = k;
+      break;
+    }
+    case "remove":
+      return remove();
+    case "cancel":
+      clearTools();
+      break;
+    case "reveal": {
+      const on = strip || tool === "reveal";
+      clearTools();
+      if (!on) tool = "reveal";
+      break;
+    }
+    case "branch":
+    case "swap": {
+      if (b.power) return toast("Switch off before changing the circuit.");
+      if (k === "branch") b.branch = !b.branch;
+      else b.reverse = !b.reverse;
+      b.parts = example(b.reverse, b.branch);
+      b.red = b.black = "";
+      clearTools();
+      break;
+    }
+    case "log":
+      if (b.power) {
+        const mid = res.voltage(b.reverse ? "D11" : "D7", "-");
+        b.readings[Number(b.reverse) + 2 * Number(b.branch)] =
+          (mid ?? 0).toFixed(2) + " V / " + res.ledMA.toFixed(2) + " mA";
+      }
+      break;
+    default:
+      return;
+  }
+  update();
+}
+
+function nearest(q: XY) {
+  const p = local(q);
+  let best = "",
+    d = Infinity;
+  for (const [id, v] of Object.entries(points)) {
+    const len = dist(v, p);
+    if (len < d && len < (isHole(id) ? 1.82 : 3.1)) {
+      d = len;
+      best = id;
+    }
+  }
+  return best;
+}
+function magnify(q: XY, id: string, bad: boolean) {
+  const el = $("glass");
+  if (!id) {
+    el.hidden = true;
+    return;
+  }
+  const p = points[id];
+  el.hidden = false;
+  el.className = bad ? "bad" : "";
+  el.style.left = Math.min(innerWidth - 62, Math.max(q.x, 62)) + "px";
+  el.style.top = (q.y > 160 ? q.y - 145 : q.y + 35) + "px";
+  let body = '<rect width="96" height="72" fill="#fff9e7" rx="5"/>';
+  for (const [h, a] of Object.entries(points))
+    if (dist(p, a) < 6) {
+      const x = 48 + (a.x - p.x) * 10,
+        y = 36 + (a.y - p.y) * 10;
+      body +=
+        '<rect x="' +
+        (x - 6) +
+        '" y="' +
+        (y - 6) +
+        '" width="12" height="12" rx="2" fill="' +
+        (partAt(h) ? "#dd7730" : "#25413a") +
+        '"/>';
+    }
+  el.innerHTML =
+    '<svg viewBox="0 0 96 72">' +
+    body +
+    (bad
+      ? '<path d="M35 23L61 49M61 23L35 49" stroke="#ed4519" stroke-width="6"/>'
+      : '<circle cx="48" cy="36" r="12" fill="none" stroke="#0d916e" stroke-width="4"/>') +
+    "</svg>" +
+    nameOf(id) +
+    (bad ? " ×" : "");
+}
+type Drag = {
+  start: XY;
+  origin: string;
+  bin: string;
+  probe: string;
+  part?: Part;
+  bend?: number;
+  drag: boolean;
+};
+let drag: Drag | undefined,
+  pinch:
+    { start: number; zoom: number; mid: XY; x: number; y: number } | undefined;
+const fingers = new Map<number, XY>();
+const xy = (e: PointerEvent | WheelEvent) => ({ x: e.clientX, y: e.clientY });
+const average = (a: XY, b: XY) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+function resetDrag(cancel = true) {
+  if (cancel && drag?.part && drag.drag && drag.bend != null) {
+    drag.part.bend = drag.bend;
+    draw();
+  }
+  drag = undefined;
+  $("glass").hidden = true;
+  $("floating").innerHTML = "";
+}
+function pan(x: number, y: number) {
+  const cap = (b.zoom - 1) * 16;
+  b.x = Math.max(-cap, Math.min(cap, x));
+  b.y = Math.max(-cap, Math.min(cap, y));
+}
+function matchMid(q: XY) {
+  return b.parts.find((p) => dist(midpoint(p), local(q)) < 1.25);
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!s.mute && window.AudioContext) {
+    try {
+      audio ??= new AudioContext();
+      if (audio.state === "suspended") void audio.resume().catch(() => {});
+    } catch {
+      audio = undefined;
+    }
+  }
+  const el = e.target as HTMLElement;
+  if (
+    s.shelf ||
+    dialog.open ||
+    e.button !== 0 ||
+    !el.closest("#space,[data-bin],[data-probe]")
+  )
+    return;
+  const q = xy(e);
+  fingers.set(e.pointerId, q);
+  if (fingers.size === 2) {
+    resetDrag();
+    const [a, c] = [...fingers.values()];
+    pinch = {
+      start: dist(a, c),
+      zoom: b.zoom,
+      mid: average(a, c),
+      x: b.x,
+      y: b.y,
+    };
+    return;
+  }
+  if (pinch || fingers.size > 1) return;
+  const btn = el.closest<HTMLElement>("[data-bin],[data-probe]");
+  const part = !tool && !practice() && !compare() ? matchMid(q) : undefined;
+  drag = {
+    start: q,
+    origin: btn || part ? "" : nearest(q),
+    bin: btn?.dataset.bin || "",
+    probe: btn?.dataset.probe || "",
+    part,
+    bend: part?.bend || 0,
+    drag: false,
+  };
+  if (!btn) {
+    e.preventDefault();
+    $("space").setPointerCapture(e.pointerId);
+    if (drag.origin && !drag.part && e.pointerType === "touch")
+      magnify(q, drag.origin, false);
+  }
+});
+function preview(q: XY, id: string) {
+  if (!drag) return;
+  const d = drag;
+  if (d.part && !d.part.ohms && !b.power) {
+    const a = points[d.part.a],
+      z = points[d.part.b],
+      v = local(q);
+    d.part.bend = Math.max(
+      -12,
+      Math.min(
+        12,
+        ((a.y - z.y) * (v.x - a.x) + (z.x - a.x) * (v.y - a.y)) / dist(a, z),
+      ),
+    );
+    draw();
+    return;
+  }
+  const p = partAt(d.origin),
+    test =
+      d.probe ||
+      tool === "black" ||
+      tool === "red" ||
+      tool === "reveal" ||
+      (practice() && s.step === 0);
+  const other =
+    !tool && p && !first ? (p.a === d.origin ? p.b : p.a) : first || d.origin;
+  const ignore = p && !tool ? p : selectedPart();
+  const invalid =
+    !test &&
+    !!id &&
+    (b.power ||
+      (other
+        ? !!fits(
+            b.parts.filter((t) => t !== ignore),
+            other,
+            id,
+            Number(d.bin || tool) || ignore?.ohms,
+          )
+        : !!partAt(id)));
+  magnify(q, id, invalid);
+  const a = other && !test && points[other] ? screen(points[other]) : d.start,
+    z = id ? screen(points[id]) : q;
+  $("floating").innerHTML =
+    `<svg width="100%" height="100%"><path d="M${a.x},${a.y} Q${(a.x + z.x) / 2},${(a.y + z.y) / 2 - 18} ${z.x},${z.y}" stroke="${invalid ? "#fa7037" : "#39cded"}" stroke-width="6" fill="none" stroke-dasharray="8 4"/><circle cx="${z.x}" cy="${z.y}" r="10" stroke="white" fill="none" stroke-width="3"/></svg>`;
+}
+document.addEventListener("pointermove", (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  const q = xy(e);
+  fingers.set(e.pointerId, q);
+  if (pinch) {
+    if (fingers.size === 2) {
+      const [a, c] = [...fingers.values()],
+        m = average(a, c);
+      b.zoom = Math.max(
+        1,
+        Math.min(3, (pinch.zoom * dist(a, c)) / Math.max(1, pinch.start)),
+      );
+      const k = 45 / $("board").offsetWidth;
+      pan(pinch.x + (m.x - pinch.mid.x) * k, pinch.y + (m.y - pinch.mid.y) * k);
+      layout();
+    }
+    return;
+  }
+  if (!drag || (!drag.drag && dist(drag.start, q) < 6)) return;
+  drag.drag = true;
+  preview(q, nearest(q));
+});
+let suppressClick = false;
+document.addEventListener("pointerup", (e) => {
+  fingers.delete(e.pointerId);
+  if (pinch) {
+    if (!fingers.size) {
+      pinch = undefined;
+      save();
+    }
+    return;
+  }
+  if (!drag) return;
+  const d = drag,
+    q = xy(e),
+    id = nearest(q);
+  resetDrag(false);
+  if (!d.drag) {
+    if (d.probe || d.bin) return;
+    if (d.part && allowEdit()) {
+      clearTools();
+      selected = d.part.id;
+      return update();
+    }
+    if (d.origin) contact(d.origin);
+    else {
+      clearTools();
+      update();
+    }
+    return;
+  }
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), 0);
+  const p = partAt(d.origin);
+  if (
+    (d.part || p) &&
+    !tool &&
+    !practice() &&
+    !compare() &&
+    document.elementFromPoint(q.x, q.y)?.closest("#rack")
+  ) {
+    selected = (d.part || p)!.id;
+    return remove();
+  }
+  if (d.part) {
+    if (d.bend !== d.part.bend && !d.part.ohms && !b.power) {
+      const temp = d.part.bend;
+      d.part.bend = d.bend;
+      snapshot();
+      d.part.bend = temp;
+      update();
+    }
+    return;
+  }
+  if (!id) {
+    return;
+  }
+  if (d.bin && !allowEdit()) return;
+  if (d.probe || d.bin) {
+    clearTools();
+    tool = d.probe || d.bin;
+    contact(id);
+    return;
+  }
+  if (
+    tool === "black" ||
+    tool === "red" ||
+    tool === "reveal" ||
+    (practice() && s.step === 0) ||
+    first
+  ) {
+    contact(id);
+    return;
+  }
+  if (!d.origin) return;
+  if (p && !tool && !practice() && allowEdit()) {
+    selected = p.id;
+    moving = d.origin;
+    first = p.a === moving ? p.b : p.a;
+    place(first, id);
+    if (moving) update();
+    return;
+  }
+  place(d.origin, id);
+});
+document.addEventListener("pointercancel", (e) => {
+  fingers.delete(e.pointerId);
+  resetDrag();
+  if (!fingers.size) pinch = undefined;
+});
+$("space").addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    b.zoom = Math.max(1, Math.min(3, b.zoom - e.deltaY * 0.002));
+    pan(b.x, b.y);
+    layout();
+    save();
+  },
+  { passive: false },
+);
+document.addEventListener("click", (e) => {
+  if (suppressClick) return;
+  const el = (e.target as Element).closest<HTMLElement>("[data-act]");
+  if (el) action(el.dataset.act!);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !dialog.open) {
+    clearTools();
+    update();
+  }
+});
+$<HTMLInputElement>("file").onchange = async (e) => {
+  const input = e.target as HTMLInputElement,
+    file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 1500000)
+      throw Error("This file is too large for a workshop.");
+    prior = checked(JSON.parse(await file.text()));
+    const summary = (v: State) =>
+      v.done.length +
+      " restored · " +
+      v.job +
+      " · " +
+      v.boards[v.job].parts.length +
+      " parts";
+    modalShow(
+      "Replace this workshop?",
+      `<p>Current · ${summary(s)}</p><p>Incoming · ${summary(prior)}</p><p>This replaces all progress and settings on this device.</p><div class="row">${btn("export", "Back up current")}${btn("close", "Cancel")}${btn("replace", "Replace workshop", "orange")}</div>`,
+    );
+  } catch (err) {
+    prior = undefined;
+    modalShow(
+      "Couldn’t import",
+      "<p>" +
+        escape((err as Error).message) +
+        "</p>" +
+        btn("settings", "Back to settings", "soft"),
+    );
+  }
+};
+async function start() {
+  $("loading").textContent = "Reading your workshop…";
+  try {
+    store = createStore("little-fixes", "states");
+    let recovery: string | null = null;
+    try {
+      recovery = localStorage.getItem("little-fixes:pending");
+    } catch {}
+    const prior = recovery
+      ? JSON.parse(recovery)
+      : await get("workshop", store);
+    if (prior) {
+      s = checked(prior);
+      b = s.boards[s.job];
+    } else s.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    saved = "Session only";
+    store = undefined;
+    toast("Could not read the workshop. Export changes before closing.");
+  }
+  $("loading").textContent = "Preparing the 3D bench…";
+  const canvas = $<HTMLCanvasElement>("scene");
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    modalShow(
+      "Graphics paused",
+      "<p>The browser lost its 3D context. Reload your saved bench to continue.</p>" +
+        btn("export", "Export save") +
+        '<button onclick="location.reload()">Reload</button>',
+    );
+  });
+  render3D = scene(canvas);
+  await document.fonts.ready;
+  initialized = true;
+  update(false);
+  $("boot").hidden = true;
+  initOffline((m, r, loading) => {
+    offline = m;
+    ready = r;
+    busy = loading;
+    offlineStatus();
+  });
+  window.addEventListener("resize", () => {
+    cancelAnimationFrame(anim);
+    anim = requestAnimationFrame(layout);
+  });
+}
+start().catch((e) => {
+  console.error(e);
+  $("loading").textContent =
+    "Could not start the 3D bench. " +
+    e.message +
+    " Try reopening in Safari with WebGL enabled.";
+  $("retry").hidden = false;
+});
