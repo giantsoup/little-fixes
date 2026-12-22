@@ -57,6 +57,19 @@ const previewBuild = location.pathname.endsWith("/rain.html");
 const workspace = previewBuild ? "little-fixes-rain" : "little-fixes";
 const pendingKey = workspace + ":pending";
 const graphicsKey = workspace + ":graphics";
+const startDetailed = (() => {
+  try {
+    const choice = localStorage.getItem(graphicsKey);
+    if (choice) return choice === "detailed";
+  } catch {}
+  return previewBuild;
+})();
+const openDetailed = async () => (await import("./detailed")).prepare();
+/** The artwork starts downloading while the save is still being read. */
+let art = startDetailed ? openDetailed() : undefined;
+art?.catch(() => {});
+/** Holds back the first Simple drawing for a moment when Detailed is about to replace it. */
+let expecting = startDetailed;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const dialog = $<HTMLDialogElement>("dialog"),
@@ -64,7 +77,8 @@ const dialog = $<HTMLDialogElement>("dialog"),
 let s = fresh(),
   b = s.boards.lesson,
   res = solve(b.parts, false),
-  render3D: ReturnType<typeof scene>,
+  // Started on first use, so Detailed doesn't pay for it.
+  render3D: ReturnType<typeof scene> | undefined,
   // Present only while Detailed graphics are on.
   stage: Stage | undefined;
 let selected = "",
@@ -702,6 +716,8 @@ function draw() {
         ?.classList.toggle("latched", !!b[t]);
     return;
   }
+  if (expecting) return;
+  render3D ??= scene($<HTMLCanvasElement>("scene"));
   render3D(b, sceneJob(), res.ledMA, s.shelf, s.done);
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
@@ -904,15 +920,16 @@ async function graphics(on: boolean, remember = true) {
   graphicsStatus();
   try {
     if (on !== detailed) {
-      const open = on
-        ? await (await import("./detailed")).prepare()
-        : undefined;
+      const ready = art;
+      art = undefined;
+      const open = on ? await (ready ?? openDetailed()) : undefined;
       if (token !== graphicsRequest) return;
       // Keep the same board, undo stack and active tool through the change.
       while (fingers.size && token === graphicsRequest)
         await new Promise(requestAnimationFrame);
       if (token !== graphicsRequest) return;
       detailed = on;
+      expecting = false;
       document.documentElement.classList.toggle("detailed", on);
       stage?.dispose();
       stage = open?.(() => {
@@ -927,7 +944,7 @@ async function graphics(on: boolean, remember = true) {
   } catch (err) {
     if (token !== graphicsRequest) return;
     document.documentElement.classList.remove("detailed");
-    detailed = false;
+    detailed = expecting = false;
     stage?.dispose();
     stage = undefined;
     roomSound();
@@ -944,6 +961,12 @@ async function graphics(on: boolean, remember = true) {
       graphicsStatus();
     }
   }
+}
+/** A slow download shouldn't leave the bench empty. */
+function simpleMeanwhile() {
+  if (!expecting) return;
+  expecting = false;
+  layout();
 }
 const graphicsSwitch = () =>
   '<div class="row graphics" role="group" aria-label="Graphics">' +
@@ -1430,6 +1453,7 @@ function action(act: string) {
     case "graphics":
       return void graphics(v === "detailed");
     case "enter":
+      expecting = false;
       $("welcome").hidden = true;
       roomSound();
       main.inert = false;
@@ -2149,14 +2173,9 @@ async function start() {
         '<button onclick="location.reload()">Reload</button>',
     );
   });
-  render3D = scene(canvas);
   await document.fonts.ready;
   initialized = true;
   update(false);
-  let preference: string | null = null;
-  try {
-    preference = localStorage.getItem(graphicsKey);
-  } catch {}
   if (previewBuild) {
     const welcome = $("welcome");
     welcome.innerHTML =
@@ -2170,10 +2189,14 @@ async function start() {
     document.querySelector("header")!.inert = true;
     void refreshPack();
   }
+  if (startDetailed) {
+    const opening = graphics(true, false);
+    const wait = new Promise<void>((done) => setTimeout(done, 2500));
+    void wait.then(simpleMeanwhile);
+    if (!previewBuild) await Promise.race([opening, wait]);
+  }
   $("boot").hidden = true;
-  if (preference === "detailed" || (previewBuild && !preference))
-    void graphics(true, false);
-  else graphicsStatus();
+  graphicsStatus();
   if (location.hash === "#calculate") {
     history.replaceState(null, "", location.pathname + location.search);
     if (!at(6, 5) || s.shelf)

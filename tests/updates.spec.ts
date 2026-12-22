@@ -30,7 +30,7 @@ test("a stale entry page refreshes once and uses the published media", async ({
     "Build " + release.build + " · Up to date",
   );
   expect(
-    requests.some((url) => /detailed\/[0-9a-f]{16}\/shop.webp$/.test(url)),
+    requests.some((url) => /detailed\/[0-9a-f]{16}\/shop.avif$/.test(url)),
   ).toBe(true);
   expect(requests.filter((url) => url.includes("rain.html"))).toHaveLength(2);
 });

@@ -201,11 +201,30 @@
 }
 
 /* ---- The stage: models, light and shadow are drawn in WebGL. The DOM adds type and touch targets. ---- */
-#stage {
+#stage,
+#rain,
+#sparks {
   position: fixed;
   left: 0;
-  width: 100%;
   pointer-events: none;
+}
+#stage {
+  width: 100%;
+}
+#sparks i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  background: radial-gradient(
+    closest-side,
+    #fffbe0eb,
+    #fffae4a6 15%,
+    #fff9e166 30%,
+    #fff8df30 48%,
+    #fff8df10 68%,
+    #fff8df00
+  );
 }
 .detailed :is(#scene, #mat, #room, #leads) {
   display: none;
@@ -680,5 +699,5 @@
     ),
     linear-gradient(#0000 55%, #0b080780),
     var(--title-picture) center/cover;
-  filter: blur(3px) brightness(1.18);
+  filter: brightness(1.18);
 }

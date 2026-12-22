@@ -4,6 +4,8 @@ import { lampKit, postHeight, type LampState } from "./lamp";
 import spec from "./stage.json";
 import { ambience } from "./ambience";
 import { attic, pose, sightline } from "./room";
+import { pane } from "./pane";
+import { sparks } from "./sparks";
 import type { Assets } from "./assets";
 import {
   boardDepth,
@@ -56,12 +58,13 @@ export function stage(assets: Assets, onSettle: () => void) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
+    alpha: true,
     powerPreference: "high-performance",
   });
   renderer.toneMapping = T.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
-  renderer.setClearColor(0x120a06);
+  renderer.setClearColor(0x120a06, 1);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera();
   // Reflections: the attic itself, plus a soft card over the bench so metal seen from above has something to catch.
@@ -101,17 +104,21 @@ export function stage(assets: Assets, onSettle: () => void) {
 
   // ---- room ----
   const seen = sightline(renderer, assets.room);
-  const shell = attic(
-    assets.seated,
-    assets.above,
-    assets.outside,
-    seen.depthTexture!,
-  );
+  const outside = new T.Texture(assets.outside);
+  outside.flipY = false;
+  outside.colorSpace = T.SRGBColorSpace;
+  outside.needsUpdate = true;
+  const shell = attic(assets.seated, assets.above, outside, seen.depthTexture!);
   for (const m of assets.room) {
     m.material = m.name === "panes" ? shell.glass : shell.walls;
     m.frustumCulled = false;
     scene.add(m);
   }
+  const drizzle = pane(
+    canvas,
+    assets.room.find((m) => m.name === "panes")!,
+    assets.outside,
+  );
   const catcher = new T.ShadowMaterial({ color: 0x050202, opacity: 0.62 });
   const receive = (
     w: number,
@@ -145,7 +152,12 @@ export function stage(assets: Assets, onSettle: () => void) {
       new T.SpriteMaterial({
         map: glowMap,
         color,
-        blending: T.AdditiveBlending,
+        // Additive light, leaving the open window's transparency alone.
+        blending: T.CustomBlending,
+        blendSrc: T.SrcAlphaFactor,
+        blendDst: T.OneFactor,
+        blendSrcAlpha: T.ZeroFactor,
+        blendDstAlpha: T.OneFactor,
         depthWrite: false,
         transparent: true,
         opacity: 0,
@@ -347,6 +359,7 @@ export function stage(assets: Assets, onSettle: () => void) {
   // ---- the first lesson's battery and bulb ----
   const lampModel = lampKit(prop("battery"), halo);
   const lesson = lampModel.kit;
+  const current = sparks(canvas, lampModel.sparks);
   scene.add(meter, clipboard, supply, board, leads, cords, lesson);
 
   // ---- layout: the DOM decides where things go, in bench pixels ----
@@ -420,6 +433,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     started = 0,
     from = 0,
     dirty = true,
+    leaning = false,
     frame = 0,
     clock = 0,
     last = 0,
@@ -432,8 +446,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     document.body.classList.remove("gliding");
     onSettle();
   };
-  const sway = new T.Vector2(),
-    lean = new T.Vector2();
+  const lean = new T.Vector2();
   const active = (): Name => kind(view!.job) as Name;
   const bench = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 },
     perch = { p: new T.Vector3(), q: new T.Quaternion(), s: 1 };
@@ -885,7 +898,7 @@ export function stage(assets: Assets, onSettle: () => void) {
     shadowOf("gadget").visible = onMat;
     leads.visible = now === "practice" || t <= 0.12;
   }
-  /** Trade sharpness, then idle rain, for a steady response on slower devices. */
+  /** Trade sharpness, then moving rain, for a steady response on slower devices. */
   function keepPace(gap: number) {
     if (!rolling) return;
     slow = gap > 58 ? slow + 1 : Math.max(0, slow - 1);
@@ -894,16 +907,46 @@ export function stage(assets: Assets, onSettle: () => void) {
     if (density > 0.8) {
       density = Math.max(0.75, density * 0.75);
       renderer.setPixelRatio(density);
+      dirty = true;
     } else calm = true;
+  }
+  /** At rest the scene is a still picture. Only the rain behind it, or the current over it, moves. */
+  function rest() {
+    if (view!.still) return;
+    if (t === 1 && drizzle) {
+      drizzle.frame(cam, w, h, top);
+      drizzle.draw(clock + 40);
+      rolling = !calm;
+    } else if (t === 0 && lesson.visible && lampModel.lit()) {
+      if (current.running) return;
+      const size = 32 * lesson.scale.x;
+      let across = 0;
+      const trails = lampModel.trails(48).map((trail) =>
+        trail.map((p) => {
+          const k = unit() * (1 - p.y / eye);
+          across = size / k;
+          return { x: p.x / k + w / 2, y: p.z / k + h / 2 };
+        }),
+      );
+      current.show(trails, across, top, clock);
+    }
   }
   function tick(now: number) {
     frame = 0;
     if (disposed || !view) return;
-    // Idle rain needs no more than 30 frames a second; the camera glide gets every frame.
-    if (rolling && t === goal && !dirty && now - last < 30) return wake();
+    const settled = t === goal && !dirty && !leaning;
+    // Rain needs no more than 30 frames a second; the camera glide gets every frame.
+    if (rolling && settled && now - last < 30) return wake();
     keepPace(now - last);
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
+    if (!view.still) clock += dt;
+    if (rolling && settled && !dirty) {
+      drizzle!.draw(clock + 40);
+      if (calm) rolling = false;
+      else wake();
+      return;
+    }
     if (t !== goal) {
       if (view.still) t = goal;
       else {
@@ -914,34 +957,37 @@ export function stage(assets: Assets, onSettle: () => void) {
       dirty = true;
       if (t === goal) settle();
     }
-    if (!view.still) clock += dt;
-    const flowing = lampModel.flow(clock);
+    const still = view.still,
+      home = t === goal;
+    // Any change to the bench may move the wires, so the sparks are laid out again.
+    if (dirty) clock = current.hide() ?? clock;
+    lampModel.flow(clock);
+    if (home && t === 0 && !still) lampModel.hideSparks();
     pose(cam, t, ratio);
-    if (t > 0 && !view.still) {
+    if (t > 0 && !still) {
       // Leaning changes the parallax between the shelf, the lamp and the rain.
-      sway
-        .set(
-          lean.x * 0.8 + Math.sin(clock * 0.32) * 0.22,
-          lean.y * 0.35 + Math.sin(clock * 0.21) * 0.09,
-        )
-        .multiplyScalar(t * t);
-      cam.position.x += sway.x;
-      cam.position.y += sway.y;
-      cam.rotation.y = sway.x * 0.028;
+      const x = lean.x * 0.8 * t * t;
+      cam.position.x += x;
+      cam.position.y += lean.y * 0.35 * t * t;
+      cam.rotation.y = x * 0.028;
       cam.updateMatrixWorld();
     }
     shell.blend.value = T.MathUtils.smoothstep(t, 0.12, 0.8);
     shell.time.value = clock + 40;
+    const open = home && t === 1 && !still && !!drizzle;
+    shell.hole.value = open ? 1 : 0;
+    if (!open) drizzle?.hide();
     for (const l of ledge) l.visible = t > 0;
     if (dirty) {
       lampPose();
       gadgetPoses();
       renderer.shadowMap.needsUpdate = true;
-      dirty = false;
     }
+    dirty = leaning = false;
     pin();
     paint();
-    rolling = t !== goal || (!view.still && !calm && (t > 0 || flowing));
+    rolling = !home;
+    if (home) rest();
     if (rolling) wake();
   }
   function paint() {
@@ -979,6 +1025,10 @@ export function stage(assets: Assets, onSettle: () => void) {
         ),
         0.12,
       );
+      if (t > 0 && view && !view.still) {
+        leaning = true;
+        wake();
+      }
     }
   };
   addEventListener("pointermove", follow);
@@ -1042,6 +1092,9 @@ export function stage(assets: Assets, onSettle: () => void) {
         }
       });
       disposePaint();
+      drizzle?.dispose();
+      current.dispose();
+      outside.dispose();
       assets.dispose();
       around.dispose();
       seen.depthTexture!.dispose();

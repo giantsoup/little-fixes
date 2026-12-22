@@ -1,9 +1,6 @@
-import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { box as cuboid, disc as cylinder, paint, type Shape } from "./solids";
 
 export function gadget(kind: "practice" | "robot" | "radio") {
-  const group = new THREE.Group();
-  group.name = kind;
   const ink = 0x192939,
     navy = 0x30465b,
     metal = 0x849b9e,
@@ -16,29 +13,29 @@ export function gadget(kind: "practice" | "robot" | "radio") {
     gold = 0xf5b43b;
 
   // Bake a soft upper-left highlight into a single unlit shell mesh.
-  const positions: number[] = [],
-    colors: number[] = [];
+  const shell: number[] = [];
   function add(
-    geo: THREE.BufferGeometry,
-    paint: number,
+    shape: Shape,
+    color: number,
     x: number,
     y: number,
     z: number,
+    angle = 0,
   ) {
-    const c = new THREE.Color(paint);
-    const p = geo.getAttribute("position"),
-      n = geo.getAttribute("normal");
-    for (let i = 0; i < (geo.index?.count ?? p.count); i++) {
-      const k = geo.index ? geo.index.getX(i) : i;
-      positions.push(p.getX(k) + x, p.getY(k) + y, p.getZ(k) + z);
-      const shade =
-        0.63 + 0.37 * n.getZ(k) + 0.34 * n.getY(k) - 0.21 * n.getX(k);
-      colors.push(c.r * shade, c.g * shade, c.b * shade);
+    const rgb = paint(color),
+      c = Math.cos(angle),
+      s = Math.sin(angle);
+    for (let i = 0; i < shape.length; i += 6) {
+      const [px, py, pz, a, b, nz] = shape.slice(i, i + 6);
+      const nx = a * c - b * s,
+        ny = a * s + b * c;
+      const shade = 0.63 + 0.37 * nz + 0.34 * ny - 0.21 * nx;
+      shell.push(px * c - py * s + x, px * s + py * c + y, pz + z, 0, 0, 1);
+      shell.push(...rgb.map((v) => v * shade));
     }
-    geo.dispose();
   }
   function box(
-    paint: number,
+    color: number,
     x: number,
     y: number,
     z: number,
@@ -48,26 +45,17 @@ export function gadget(kind: "practice" | "robot" | "radio") {
     r = 0,
     angle = 0,
   ) {
-    const geo = r
-      ? new RoundedBoxGeometry(w, h, d, 1, r)
-      : new THREE.BoxGeometry(w, h, d);
-    add(geo.rotateZ(angle), paint, x, y, z);
+    add(cuboid(w, h, d, r), color, x, y, z, angle);
   }
   function disc(
-    paint: number,
+    color: number,
     x: number,
     y: number,
     z: number,
     r: number,
     d: number,
   ) {
-    add(
-      new THREE.CylinderGeometry(r * 0.94, r, d, 32).rotateX(Math.PI / 2),
-      paint,
-      x,
-      y,
-      z,
-    );
+    add(cylinder(r * 0.94, d, 32, r), color, x, y, z);
   }
   function screw(x: number, y: number, z: number) {
     disc(ink, x, y, z, 1.8, 0.6);
@@ -154,66 +142,63 @@ export function gadget(kind: "practice" | "robot" | "radio") {
         ? [0, 10, 24, 9]
         : [0, 0, 14, 9.2];
   disc(ink, x, y, z, r + 2, 2);
-  const shell = new THREE.BufferGeometry();
-  shell.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(positions, 3),
-  );
-  shell.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  group.add(
-    new THREE.Mesh(
-      shell,
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-    ),
-  );
 
   // A radial gradient keeps the lens readable even in small shelf previews.
-  const lens = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    toneMapped: false,
-  });
-  const halo = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-    color: 0xff4621,
-  });
   function radial(
     radius: number,
-    depth: number,
-    material: THREE.MeshBasicMaterial,
+    height: (t: number) => number,
+    shade: (t: number, slope: number) => number,
   ) {
-    const geo = new THREE.RingGeometry(0, radius, 32, 8);
-    const p = geo.getAttribute("position");
-    const rgb = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
-    for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) / radius,
-        v = p.getY(i) / radius;
-      const t = Math.hypot(u, v);
-      const f =
-        material === halo ? (1 - t) ** 2 : 1 - 0.65 * t ** 3 + (v - u) * 0.13;
-      rgb.setXYZ(i, f, f, f);
-      p.setZ(i, depth * (1 - t * t));
-    }
-    geo.setAttribute("color", rgb);
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.position.set(x, y, z + (material === halo ? 4 : 1.1));
-    group.add(mesh);
+    const out: number[] = [];
+    const put = (ring: number, turn: number) => {
+      const t = ring / 8,
+        a = (turn / 32) * Math.PI * 2;
+      const u = t * Math.cos(a),
+        v = t * Math.sin(a),
+        f = shade(t, v - u);
+      out.push(x + u * radius, y + v * radius, z + height(t), 0, 0, 1, f, f, f);
+    };
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 32; j++)
+        for (const [a, b] of [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+          [1, 1],
+          [0, 1],
+        ])
+          put(i + a, j + b);
+    return out;
   }
-  radial(r, 2.6, lens);
-  radial(Math.min(17, r * 3), 0, halo);
-  const dark = new THREE.Color(0x651f27);
-  const on = new THREE.Color(0xff3820);
-  const hot = new THREE.Color(0xffb14e);
-  function light(ma: number) {
-    const low = THREE.MathUtils.clamp(ma / 4, 0, 1);
-    const high = THREE.MathUtils.clamp((ma - 4) / 9.5, 0, 1);
-    lens.color.copy(dark).lerp(on, low).lerp(hot, high);
-    halo.opacity = 0.65 * low + 0.35 * high;
-    halo.visible = ma > 0;
-  }
-  light(0);
-  return { group, light };
+  const mix = (a: number[], b: number[], k: number) =>
+    a.map((v, i) => v + (b[i] - v) * k);
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  const dark = paint(0x651f27),
+    on = paint(0xff3820),
+    hot = paint(0xffb14e),
+    red = paint(0xff4621);
+  return {
+    /** Width of the drawing in its own units. */
+    units: { practice: 55, robot: 75, radio: 108 }[kind],
+    shell,
+    lens: radial(
+      r,
+      (t) => 1.1 + 2.6 * (1 - t * t),
+      (t, slope) => 1 - 0.65 * t ** 3 + slope * 0.13,
+    ),
+    halo: radial(
+      Math.min(17, r * 3),
+      () => 4,
+      (t) => (1 - t) ** 2,
+    ),
+    light(ma: number) {
+      const low = clamp(ma / 4),
+        high = clamp((ma - 4) / 9.5);
+      return {
+        lens: [...mix(mix(dark, on, low), hot, high), 1],
+        halo: [...red, 0.65 * low + 0.35 * high],
+      };
+    },
+  };
 }

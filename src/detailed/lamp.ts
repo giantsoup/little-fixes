@@ -315,8 +315,23 @@ export function lampKit(
       heart.material.opacity = on ? 0.95 : 0;
       for (const spark of sparks) spark.visible = on;
     },
+    sparks: sparks.length,
+    /** Where each side's current runs, in the direction it flows. */
+    trails: (steps: number) =>
+      sides.map(([, joined], side) =>
+        Array.from({ length: steps + 1 }, (_, i) => {
+          const p = joined.curve.getPointAt(side ? 1 - i / steps : i / steps);
+          p.y += 11;
+          return kit.localToWorld(p);
+        }),
+      ),
+    /** The resting bench moves its sparks without redrawing the scene. */
+    hideSparks() {
+      for (const s of sparks) s.visible = false;
+    },
     flow(clock: number) {
       if (!kit.visible || !on) return false;
+      for (const s of sparks) s.visible = true;
       sparks.forEach((s, i) => {
         const side = i % 2,
           k = ((i >> 1) / 7 + clock * 0.075) % 1;

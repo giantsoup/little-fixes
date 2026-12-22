@@ -106,7 +106,7 @@ test("core works independently, artwork installs, launches offline and can be re
 test("a missing texture leaves the current game playable", async ({
   page: p,
 }) => {
-  await p.route("**/detailed/**/shop.webp", (route) => route.abort());
+  await p.route("**/detailed/**/shop.avif", (route) => route.abort());
   await p.goto("rain.html");
   await expect(p.locator("#welcome [data-graphics-status]")).toContainText(
     "Simple is active",

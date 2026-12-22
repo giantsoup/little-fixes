@@ -10,7 +10,7 @@ Learn to trace a circuit on a 170-point breadboard. Seven interactive lessons in
 
 The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
 
-Detailed mode plays a light drizzle across the workshop, bench and lessons. In Settings, choose **Music → Off**, **Soft** (default) or **Full** independently of the rain and tool sounds. The Detailed offline pack includes a 48-bar loop of [Ease into Night by HoliznaCC0](https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game crossfades the ending into the opening and uses a 24 kHz stereo MP3.
+Detailed mode plays a light drizzle across the workshop, bench and lessons. In Settings, choose **Music → Off**, **Soft** (default) or **Full** independently of the rain and tool sounds. The Detailed offline pack includes a 48-bar loop of [Ease into Night by HoliznaCC0](https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game crossfades the ending into the opening and uses a 24 kHz, 48 kbps stereo MP3.
 
 For offline play, first download the game. Then choose **Save Detailed offline** and wait for **Detailed graphics ready offline**. The offline files are shared by both links in the same browser. Removing the artwork keeps the core download and saved progress. If the art is unavailable, the game falls back to Simple.
 
@@ -59,15 +59,17 @@ The simulator uses ideal wires, a fixed 5 V supply, resistors and one simplified
 
 ## Detailed artwork
 
-The Detailed workshop is a modelled room. `art/` holds the Blender scripts that build it; the results are in `public/detailed` (about 4 MB, downloaded only when Detailed is on). The room is path traced from the bench and the chair, then projected back onto its own geometry, so the camera can travel between them. The robot, radio, meter and parts are lit live.
+The Detailed workshop is a modelled room. `art/` holds the Blender scripts that build it; the results are in `public/detailed` (about 1.1 MB plus 0.9 MB of music, downloaded only when Detailed is on). The room is path traced from the bench and the chair, then projected back onto its own geometry, so the camera can travel between them. The robot, radio, meter and parts are lit live. Once the camera settles the scene is a still picture. Only the rain (`pane.ts`) or the current in the first lesson (`sparks.ts`) keeps moving, so an idle iPad does almost no work.
 
 To rebuild it, create a Python 3.13 environment in `art/.venv` with `bpy`, `pillow` and `numpy`, then run these from `art/`:
 
 1. `python fetch.py` downloads the source scans.
 2. `python room.py plates` renders the room. `python room.py preview shop` is a quick check.
 3. `python props.py bake` and `python props.py ink` make the props and ticket drawings.
-4. `python pack.py` compresses everything into `public/detailed`.
-5. With a preview server running, `node art/title.mjs` from the project root photographs the title screen.
+4. `python pack.py` compresses everything into `public/detailed`. It runs `mesh.mjs` to simplify the models. Set `ERROR` lower to keep more of their shape.
+5. With a preview server running, `node art/title.mjs` from the project root photographs the title screen and packs it.
+
+After adding a character the game hasn't used before, run `art/.venv/bin/python art/fonts.py` with `fonttools` and `brotli` installed. The interface fonts are trimmed to the characters in the source. Simple graphics uses its own small renderer in `src/scene.ts`; Three.js belongs to the Detailed pack. `tests/weight.spec.ts` holds the size and idle-drawing budgets.
 
 `src/detailed/stage.json` holds the camera and shelf positions shared by Blender and the game. Render the plates again after changing it.
 

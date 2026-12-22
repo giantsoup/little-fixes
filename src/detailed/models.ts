@@ -1,7 +1,6 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { midpoint, points, isHole, type XY } from "../game";
-import { wireColor } from "../scene";
+import { midpoint, points, isHole, wireColor, type XY } from "../game";
 import type { Part } from "../circuit";
 
 // Board space: 45 × 35 units, contact face at z = 0. Real boards are 8–10 mm thick. Beside the meter this one

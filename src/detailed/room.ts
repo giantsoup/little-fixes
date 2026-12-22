@@ -50,6 +50,7 @@ const project = (cam: T.PerspectiveCamera) =>
 /** What the seated camera could see, so the lamp is not painted again on the wall behind it. */
 export function sightline(renderer: T.WebGLRenderer, room: T.Mesh[]) {
   const map = new T.WebGLRenderTarget(2048, 1024, {
+    format: T.RedFormat,
     minFilter: T.NearestFilter,
     magFilter: T.NearestFilter,
     depthTexture: new T.DepthTexture(2048, 1024, T.UnsignedIntType),
@@ -71,6 +72,73 @@ export function sightline(renderer: T.WebGLRenderer, room: T.Mesh[]) {
   flat.dispose();
   return map;
 }
+
+/** Rain on glass, seen at a point of the window. */
+export const rain = `
+      uniform sampler2D outside;
+      uniform float time;
+      vec3 hash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1130, 0.0973));
+        q += dot(q, q.yxz + 33.33);
+        return fract((q.xxy + q.yzz) * q.zyx);
+      }
+      // Each bead returns its lens slope and coverage.
+      vec3 beads(vec2 p, float size, float keep) {
+        vec2 cell = floor(p);
+        vec3 h = hash(cell);
+        vec2 q = fract(p) - 0.5 - (h.xy - 0.5) * 0.62;
+        q.y *= 0.82 + 0.3 * h.z;
+        float life = smoothstep(0.0, 0.12, fract(h.z * 7.0 + time * 0.021)) * smoothstep(1.0, 0.7, fract(h.z * 7.0 + time * 0.021));
+        float r = size * (0.35 + 0.65 * h.x) * step(1.0 - keep, h.y) * life;
+        float d = length(q);
+        return vec3(q / max(r, 0.001), 1.0) * smoothstep(r, r * 0.72, d) * step(0.02, r);
+      }
+      vec3 runs(vec2 p, float speed) {
+        float col = floor(p.x);
+        vec3 h = hash(vec2(col, 7.0));
+        float x = fract(p.x) - 0.5;
+        float t = time * speed * (0.5 + h.x) + h.y * 9.0;
+        float lap = floor(t);
+        vec3 k = hash(vec2(col, lap));
+        // Drops stick, then slip.
+        float f = fract(t);
+        float fall = f + 0.055 * sin(f * 19.0 + k.x * 6.0);
+        float head = 1.12 - fall * 1.3;
+        float wander = (k.y - 0.5) * 0.5 + 0.1 * sin(p.y * 9.0 + k.z * 20.0);
+        vec2 q = vec2(x - wander, (p.y - head) * 13.0);
+        q.y *= q.y > 0.0 ? 0.62 : 1.1;
+        float r = 0.17 + 0.11 * k.z;
+        float drop = smoothstep(r, r * 0.7, length(q));
+        vec3 res = vec3(q / r, 1.0) * drop;
+        float above_ = step(head, p.y) * smoothstep(0.75, 0.0, p.y - head);
+        float thread = smoothstep(0.075, 0.02, abs(x - wander)) * above_;
+        res += vec3((x - wander) * 8.0, 0.0, 0.5) * thread * (1.0 - drop);
+        vec2 b = vec2(x - wander, fract(p.y * 26.0 + k.x) - 0.5);
+        b.y *= 0.55;
+        float rb = 0.11 * above_ * (0.4 + 0.6 * hash(vec2(floor(p.y * 26.0 + k.x), col)).x);
+        res += vec3(b / max(rb, 0.001), 1.0) * smoothstep(rb, rb * 0.6, length(b)) * step(0.02, rb) * (1.0 - drop);
+        return res * step(0.2, k.x);
+      }
+      vec3 rain(vec2 vUv) {
+        vec2 p = vUv * vec2(1.32, 1.0);
+        vec3 w = beads(p * 62.0, 0.34, 0.62);
+        w += beads(p * 31.0 + 4.7, 0.3, 0.5) * (1.0 - w.z);
+        w += beads(p * 118.0 + 9.1, 0.36, 0.55) * 0.7 * (1.0 - clamp(w.z, 0.0, 1.0));
+        vec3 r = runs(vec2(p.x * 24.0, p.y), 0.085);
+        r += runs(vec2(p.x * 33.0 + 0.37, p.y + 0.2), 0.13) * (1.0 - r.z);
+        w = mix(w, r, clamp(r.z, 0.0, 1.0));
+        float wet = clamp(w.z, 0.0, 1.0);
+        vec2 slope = w.xy;
+        vec3 fog = textureLod(outside, vUv, 1.4).rgb * 0.95;
+        vec3 lens = textureLod(outside, vUv - slope * vec2(0.055, 0.075), 0.0).rgb;
+        float up = clamp(slope.y, -1.0, 1.0);
+        vec3 col = mix(fog, lens * (0.82 - 0.5 * up) + vec3(0.02, 0.045, 0.1) * (1.0 - up), wet * 0.88);
+        col += vec3(0.55, 0.72, 1.0) * smoothstep(0.36, 0.0, length(slope - vec2(-0.32, 0.42))) * wet * 0.34;
+        // Dusk outside: deeper blue, with the street lamps left bright.
+        float lum = dot(col, vec3(0.3, 0.59, 0.11));
+        col = mix(vec3(lum), col, 1.18) * mix(0.5, 1.0, smoothstep(0.12, 0.5, lum));
+        return max(col, 0.0);
+      }`;
 
 /** The attic is real geometry. Its path-traced light is projected back from both viewpoints. */
 export function attic(
@@ -145,82 +213,26 @@ export function attic(
       }`,
   });
   walls.toneMapped = false;
+  const hole = { value: 0 };
   const glass = new T.ShaderMaterial({
-    uniforms: { outside: { value: outside }, time },
+    uniforms: { outside: { value: outside }, time, hole },
     vertexShader: `
-      varying vec2 vUv;
+      varying vec2 at;
       void main() {
-        vUv = vec2(uv.x, 1.0 - uv.y);
+        at = vec2(uv.x, 1.0 - uv.y);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform sampler2D outside;
-      uniform float time;
-      varying vec2 vUv;
-      vec3 hash(vec2 p) {
-        vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1130, 0.0973));
-        q += dot(q, q.yxz + 33.33);
-        return fract((q.xxy + q.yzz) * q.zyx);
-      }
-      // Each bead returns its lens slope and coverage.
-      vec3 beads(vec2 p, float size, float keep) {
-        vec2 cell = floor(p);
-        vec3 h = hash(cell);
-        vec2 q = fract(p) - 0.5 - (h.xy - 0.5) * 0.62;
-        q.y *= 0.82 + 0.3 * h.z;
-        float life = smoothstep(0.0, 0.12, fract(h.z * 7.0 + time * 0.021)) * smoothstep(1.0, 0.7, fract(h.z * 7.0 + time * 0.021));
-        float r = size * (0.35 + 0.65 * h.x) * step(1.0 - keep, h.y) * life;
-        float d = length(q);
-        return vec3(q / max(r, 0.001), 1.0) * smoothstep(r, r * 0.72, d) * step(0.02, r);
-      }
-      vec3 runs(vec2 p, float speed) {
-        float col = floor(p.x);
-        vec3 h = hash(vec2(col, 7.0));
-        float x = fract(p.x) - 0.5;
-        float t = time * speed * (0.5 + h.x) + h.y * 9.0;
-        float lap = floor(t);
-        vec3 k = hash(vec2(col, lap));
-        // Drops stick, then slip.
-        float f = fract(t);
-        float fall = f + 0.055 * sin(f * 19.0 + k.x * 6.0);
-        float head = 1.12 - fall * 1.3;
-        float wander = (k.y - 0.5) * 0.5 + 0.1 * sin(p.y * 9.0 + k.z * 20.0);
-        vec2 q = vec2(x - wander, (p.y - head) * 13.0);
-        q.y *= q.y > 0.0 ? 0.62 : 1.1;
-        float r = 0.17 + 0.11 * k.z;
-        float drop = smoothstep(r, r * 0.7, length(q));
-        vec3 res = vec3(q / r, 1.0) * drop;
-        float above_ = step(head, p.y) * smoothstep(0.75, 0.0, p.y - head);
-        float thread = smoothstep(0.075, 0.02, abs(x - wander)) * above_;
-        res += vec3((x - wander) * 8.0, 0.0, 0.5) * thread * (1.0 - drop);
-        vec2 b = vec2(x - wander, fract(p.y * 26.0 + k.x) - 0.5);
-        b.y *= 0.55;
-        float rb = 0.11 * above_ * (0.4 + 0.6 * hash(vec2(floor(p.y * 26.0 + k.x), col)).x);
-        res += vec3(b / max(rb, 0.001), 1.0) * smoothstep(rb, rb * 0.6, length(b)) * step(0.02, rb) * (1.0 - drop);
-        return res * step(0.2, k.x);
-      }
+      uniform float hole;
+      varying vec2 at;
+      ${rain}
       void main() {
-        vec2 p = vUv * vec2(1.32, 1.0);
-        vec3 w = beads(p * 62.0, 0.34, 0.62);
-        w += beads(p * 31.0 + 4.7, 0.3, 0.5) * (1.0 - w.z);
-        w += beads(p * 118.0 + 9.1, 0.36, 0.55) * 0.7 * (1.0 - clamp(w.z, 0.0, 1.0));
-        vec3 r = runs(vec2(p.x * 24.0, p.y), 0.085);
-        r += runs(vec2(p.x * 33.0 + 0.37, p.y + 0.2), 0.13) * (1.0 - r.z);
-        w = mix(w, r, clamp(r.z, 0.0, 1.0));
-        float wet = clamp(w.z, 0.0, 1.0);
-        vec2 slope = w.xy;
-        vec3 fog = textureLod(outside, vUv, 2.4).rgb * 0.95;
-        vec3 lens = textureLod(outside, vUv - slope * vec2(0.055, 0.075), 0.8).rgb;
-        float up = clamp(slope.y, -1.0, 1.0);
-        vec3 col = mix(fog, lens * (0.82 - 0.5 * up) + vec3(0.02, 0.045, 0.1) * (1.0 - up), wet * 0.88);
-        col += vec3(0.55, 0.72, 1.0) * smoothstep(0.36, 0.0, length(slope - vec2(-0.32, 0.42))) * wet * 0.34;
-        // Dusk outside: deeper blue, with the street lamps left bright.
-        float lum = dot(col, vec3(0.3, 0.59, 0.11));
-        col = mix(vec3(lum), col, 1.18) * mix(0.5, 1.0, smoothstep(0.12, 0.5, lum));
-        gl_FragColor = vec4(max(col, 0.0), 1.0);
+        // At rest the panes are open, and pane.ts draws the rain behind them.
+        if (hole > 0.5) { gl_FragColor = vec4(0.0); return; }
+        gl_FragColor = vec4(rain(at), 1.0);
         #include <colorspace_fragment>
       }`,
   });
   glass.toneMapped = false;
-  return { walls, glass, blend, time };
+  return { walls, glass, blend, time, hole };
 }

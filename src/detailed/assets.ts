@@ -1,66 +1,99 @@
 import * as T from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-
 import { media } from "./media";
+import { unpack } from "./mesh";
+
 const atlasOf = (name: string) =>
   name === "robot" || name === "radio" ? name : "kit";
-const missing = (name: string) =>
-  Error(
-    "Could not load the " +
-      name +
-      " texture. Check your connection or offline artwork.",
-  );
 
-async function picture(name: string, color = true) {
-  const img = new Image();
-  img.src = media(name + ".webp");
+async function get<R>(
+  file: string,
+  what: string,
+  read: (res: Response) => Promise<R>,
+) {
   try {
-    await img.decode();
+    const res = await fetch(media(file));
+    if (!res.ok) throw Error(String(res.status));
+    return await read(res);
   } catch {
-    throw missing(name);
+    throw Error(
+      "Could not load the " +
+        what +
+        " texture. Check your connection or offline artwork.",
+    );
   }
-  const map = new T.Texture(img);
+}
+/** Decoded away from the main thread, and dropped as soon as the GPU has its copy. */
+const bitmap = (name: string, what = name) =>
+  get(name + ".avif", what, async (res) =>
+    createImageBitmap(await res.blob(), {
+      premultiplyAlpha: "none",
+      colorSpaceConversion: "none",
+    }),
+  );
+async function picture(name: string, color = true) {
+  const image = await bitmap(name),
+    map = new T.Texture(image);
   map.flipY = false;
   if (color) map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
+  map.onUpdate = () => {
+    image.close();
+    map.onUpdate = null;
+  };
+  map.needsUpdate = true;
+  return map;
+}
+/** The room's reflections are stored as log2 light. See art/pack.py. */
+async function reflections() {
+  const image = await bitmap("around", "reflection"),
+    { width, height } = image;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0);
+  image.close();
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const half = Uint16Array.from({ length: 256 }, (_, i) =>
+    T.DataUtils.toHalfFloat(2 ** ((i / 255) * 18 - 10)),
+  );
+  const light = new Uint16Array(data.length);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width * 4; x++)
+      // Equirectangular maps are sampled with y up.
+      light[(height - 1 - y) * width * 4 + x] = half[data[y * width * 4 + x]];
+  const map = new T.DataTexture(
+    light,
+    width,
+    height,
+    T.RGBAFormat,
+    T.HalfFloatType,
+  );
+  map.mapping = T.EquirectangularReflectionMapping;
+  map.minFilter = map.magFilter = T.LinearFilter;
   map.needsUpdate = true;
   return map;
 }
 
 export async function load() {
-  const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const model = (name: string) =>
-    gltf.loadAsync(media(name + ".glb")).catch(() => {
-      throw missing(name);
-    });
+  const model = (name: string) => get(name + ".mesh", name, unpack);
   const [room, props, around, seated, above, outside, ...skins] =
     await Promise.all([
       model("room"),
       model("props"),
-      new HDRLoader().loadAsync(media("around.hdr")).catch(() => {
-        throw missing("reflection");
-      }),
+      reflections(),
       picture("shop"),
       picture("bench"),
-      picture("outside"),
+      bitmap("outside"),
       ...["robot", "radio", "kit"].flatMap((n) => [
         picture(n + "-color"),
         picture(n + "-orm", false),
         picture(n + "-normal", false),
       ]),
     ]);
-  around.mapping = T.EquirectangularReflectionMapping;
-  // Projected plates are sampled with y up.
-  for (const map of [seated, above, outside]) {
-    map.flipY = true;
-    map.needsUpdate = true;
-  }
   const finish: Record<string, T.Material> = {};
   ["robot", "radio", "kit"].forEach((name, i) => {
     const [map, orm, normalMap] = skins.slice(i * 3, i * 3 + 3);
-    orm.channel = 0;
     finish[name] = new T.MeshStandardMaterial({
       map,
       normalMap,
@@ -71,45 +104,34 @@ export async function load() {
       roughness: 1,
     });
   });
-  const parts = new Map<string, T.Mesh>();
-  props.scene.updateMatrixWorld(true);
-  props.scene.traverse((o) => {
-    if (o instanceof T.Mesh) parts.set(o.name || o.parent!.name, o);
-  });
-  const rooms: T.Mesh[] = [];
-  room.scene.updateMatrixWorld(true);
-  room.scene.traverse((o) => {
-    if (o instanceof T.Mesh) rooms.push(o);
-  });
-  for (const m of rooms) {
-    // Quantized positions carry their scale on the node.
-    m.matrixWorld.decompose(m.position, m.quaternion, m.scale);
-  }
+  const place = (
+    { geometry, origin, scale }: (typeof props)[number],
+    material?: T.Material,
+  ) => {
+    const m = new T.Mesh(geometry, material);
+    m.position.copy(origin);
+    m.scale.setScalar(scale);
+    return m;
+  };
+  const parts = new Map(props.map((p) => [p.name, p]));
   return {
     around,
     seated,
     above,
     outside,
-    room: rooms,
+    room: room.map((r) => Object.assign(place(r), { name: r.name })),
     prop(name: string, material?: T.Material) {
       const source = parts.get(name);
       if (!source) throw Error("Missing model " + name);
-      const inner = new T.Mesh(
-        source.geometry,
-        material ?? finish[atlasOf(name)],
-      );
-      source.matrixWorld.decompose(
-        inner.position,
-        inner.quaternion,
-        inner.scale,
-      );
+      const inner = place(source, material ?? finish[atlasOf(name)]);
       inner.castShadow = inner.receiveShadow = true;
       const g = new T.Group();
       g.add(inner);
       return g;
     },
     dispose() {
-      for (const t of [around, seated, above, outside, ...skins]) t.dispose();
+      outside.close();
+      for (const t of [around, seated, above, ...skins]) t.dispose();
       for (const m of Object.values(finish)) m.dispose();
     },
   };

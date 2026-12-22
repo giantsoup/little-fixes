@@ -305,3 +305,13 @@ export const tutorial = [
     "The lamp glows because the path is complete. Take your first repair ticket.",
   ],
 ];
+export const wireColor = (p: Part) =>
+  [p.a, p.b].includes("+")
+    ? 0xe7432c
+    : [p.a, p.b].includes("-")
+      ? 0x233642
+      : [p.a, p.b].includes("anode")
+        ? 0xe66035
+        : [p.a, p.b].includes("cathode")
+          ? 0x334653
+          : 0x008eb6;

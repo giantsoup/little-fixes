@@ -9,7 +9,7 @@ export async function prepare() {
   for (const name of ["robot-ink", "radio-ink", "title"])
     document.documentElement.style.setProperty(
       "--" + (name === "title" ? "title-picture" : name),
-      `url("${media(name + ".webp")}")`,
+      `url("${media(name + ".avif")}")`,
     );
   const assets = await load();
   return (onSettle: () => void) => stage(assets, onSettle);

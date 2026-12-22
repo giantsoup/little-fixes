@@ -1,6 +1,5 @@
 """Compress art/out into public/detailed."""
 
-import shutil
 import subprocess
 
 import numpy as np
@@ -13,7 +12,11 @@ OUT, DEST = HERE / "out", HERE.parent / "public/detailed"
 DEST.mkdir(parents=True, exist_ok=True)
 
 
-def webp(name, q, size=None, glow=0.0):
+def avif(im, name, q, **more):
+    im.save(DEST / f"{name}.avif", quality=q, speed=2, **more)
+
+
+def plate(name, q, size=None, glow=0.0):
     im = Image.open(OUT / f"{name}.png").convert("RGB")
     if glow:
         # A little lens bloom around the lamp and the street lights.
@@ -25,23 +28,56 @@ def webp(name, q, size=None, glow=0.0):
         im = Image.fromarray((a * 255).astype(np.uint8))
     if size:
         im = im.resize(size, Image.LANCZOS)
-    im.save(DEST / f"{name}.webp", quality=q, method=6)
+    # Projected plates are sampled with y up, and image bitmaps can't be flipped on upload.
+    avif(im.transpose(Image.FLIP_TOP_BOTTOM), name, q)
 
 
-webp("shop", 84, glow=0.42)
-webp("bench", 88)
-webp("outside", 80)
-for atlas in ("robot", "radio", "kit"):
-    webp(f"{atlas}-color", 84)
-    webp(f"{atlas}-orm", 80)
-    webp(f"{atlas}-normal", 88)
+def skin(name, q, size):
+    im = Image.open(OUT / f"{name}.png").convert("RGB").resize((size, size), Image.LANCZOS)
+    # Separate channels hold separate data, so keep them at full resolution.
+    avif(im, name, q, subsampling="4:2:0" if name.endswith("color") else "4:4:4")
+
+
+def reflections():
+    """The room's reflections in log2 space: 8 bits cover 18 stops. src/detailed/assets.ts reads it."""
+    raw = (OUT / "around.hdr").read_bytes()
+    at = raw.index(b"\n", raw.index(b"-Y ")) + 1
+    rows = []
+    for _ in range(256):
+        assert raw[at : at + 4] == bytes((2, 2, 2, 0))
+        at += 4
+        row = bytearray()
+        while len(row) < 512 * 4:
+            n = raw[at]
+            if n > 128:
+                row += raw[at + 1 : at + 2] * (n - 128)
+                at += 2
+            else:
+                row += raw[at + 1 : at + 1 + n]
+                at += 1 + n
+        rows.append(np.frombuffer(row, np.uint8).reshape(4, 512).T)
+    p = np.stack(rows).astype(np.float64)
+    light = p[..., :3] * 2.0 ** (p[..., 3:] - 136)
+    print("around: up to", round(light.max(), 1))
+    im = Image.fromarray(np.clip(np.round((np.log2(np.maximum(light, 1e-9)) + 10) / 18 * 255), 0, 255).astype(np.uint8))
+    avif(im, "around", 80, subsampling="4:4:4")
+
+
+plate("shop", 66, (3072, 1536), glow=0.42)
+plate("bench", 66, (2560, 1280))
+plate("outside", 45, (675, 512))
+for atlas, size, fine in (("robot", 1024, 512), ("radio", 1024, 512), ("kit", 1024, 1024)):
+    skin(f"{atlas}-color", 62, size)
+    skin(f"{atlas}-orm", 60, fine)
+    skin(f"{atlas}-normal", 74, fine)
 for name in ("robot-ink", "radio-ink"):
-    Image.open(OUT / f"{name}.png").save(DEST / f"{name}.webp", quality=80, method=6)
-shutil.copy(OUT / "around.hdr", DEST / "around.hdr")
-for name in ("room", "props"):
-    subprocess.run(
-        ["npx", "--yes", "@gltf-transform/cli@4", "meshopt", OUT / f"{name}-raw.glb", DEST / f"{name}.glb", "--level", "medium"],
-        check=True, capture_output=True,
-    )
+    im = Image.open(OUT / f"{name}.png")
+    avif(im.resize((im.width * 2 // 3, im.height * 2 // 3), Image.LANCZOS), name, 45)
+if (OUT / "title.png").exists():
+    # The title only ever appears out of focus.
+    im = Image.open(OUT / "title.png").convert("RGB").filter(ImageFilter.GaussianBlur(3.5))
+    avif(im.resize((800, 555), Image.LANCZOS), "title", 50)
+reflections()
+subprocess.run(["node", "art/mesh.mjs"], cwd=HERE.parent, check=True)
 for f in sorted(DEST.iterdir()):
     print(f"{f.stat().st_size // 1024:6} KB  {f.name}")
