@@ -520,6 +520,7 @@ small {
   height: calc(315% / var(--tall));
   background: #1c3635;
   color: #fff7de;
+  white-space: nowrap;
   border-radius: 6px;
   box-shadow: 0 3px #122c2c;
   z-index: 4;
@@ -1625,6 +1626,10 @@ main:not(.course) .feedback {
 }
 
 /* More leads share the terminal row, and a third setting joins the meter. */
+#board[data-long] .terminal {
+  font-size: 0.86em;
+  gap: 2px;
+}
 #board:is([data-leads="5"], [data-leads="6"]) .terminal {
   width: 13.4%;
   font-size: 0.9em;

@@ -91,8 +91,8 @@ test("downloads stay small", async ({ page: p, browserName }) => {
     size: number;
   }[];
   // Before compression. The 3D engine belongs to the optional pack.
-  expect(size(core.filter((f) => f.path.endsWith(".js")))).toBeLessThan(240e3);
-  expect(size(core)).toBeLessThan(460e3);
+  expect(size(core.filter((f) => f.path.endsWith(".js")))).toBeLessThan(275e3);
+  expect(size(core)).toBeLessThan(500e3);
   const pack = await list("detailed.json");
   expect(size(pack)).toBeLessThan(4.6e6);
   // One gadget's artwork is all a player waits for on the way to a new job.

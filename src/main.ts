@@ -42,12 +42,16 @@ import {
   checkKeys,
   glowOf,
   lively,
+  charted,
+  lap,
   observe,
+  pace,
   proven,
   sheets,
   spec,
   status,
   tick,
+  tripped,
   wakeAt,
   watchTest,
   works,
@@ -271,6 +275,8 @@ function changeJob(j: Job) {
   if (isProject(j) && !s.done.includes(j)) s.returnJob = j;
   s.job = j;
   b = s.boards[j];
+  // Between the steps of a lesson, whatever was moving keeps moving.
+  if (cast() !== laid || !learning() || !s.course.step) memory = live();
   rest();
   twenty = [];
   showLegs = false;
@@ -284,7 +290,9 @@ function changeJob(j: Job) {
 }
 /** Lets go of every button and empties the capacitors. */
 function rest() {
-  memory = live();
+  const { speed, at } = memory;
+  memory = { ...live(), speed, at };
+  slow = undefined;
   clock = 0;
   if (b.knob.start) b.knob.start = 0;
   if (b.sheet.ring) b.sheet.ring = 0;
@@ -295,6 +303,7 @@ function rest() {
       line: { volts: wakeAt, label: "3.2 V" },
     });
   if (cast() === "lighthouse") chart.reset({ span: 3, roll: true });
+  if (cast() === "train") chart.reset({ span: 1, roll: true, steady: true });
   relight();
 }
 function zoomScene() {
@@ -329,7 +338,7 @@ function workshop() {
 /** The repair in hand, or the next one waiting. */
 const currentProject = (): Project => {
   const k = kind(learning() ? s.course.back : s.job);
-  return isProject(k) ? k : (upNext(s) ?? "watch");
+  return isProject(k) ? k : (upNext(s) ?? projects.at(-1)!);
 };
 function fit() {
   b.x = b.y = 0;
@@ -453,7 +462,7 @@ function describe() {
   if (pass()) return "It works! Inspect your circuit or stamp the ticket.";
   if (sheeted())
     return b.power
-      ? status(cast(), b, res)
+      ? doing()
       : free()
         ? "Experiment on a copy · power off"
         : "Tap a lead to move it, or choose a part below.";
@@ -512,7 +521,7 @@ function instruction() {
 function reading() {
   const probes = b.red && b.black;
   if (b.mode === "A") {
-    const ma = res.meterMA;
+    const ma = slow?.ma ?? res.meterMA;
     return b.trip.startsWith("Fuse")
       ? ["FUSE", "NEW ONE FITTED"]
       : !probes
@@ -532,14 +541,14 @@ function reading() {
         : res.continuity(b.red, b.black)
           ? ["0 Ω", "CONNECTED"]
           : ["OL", "OPEN"];
-  const v = probes ? res.voltage(b.red, b.black) : null;
+  const v = probes ? (slow?.volts ?? res.voltage(b.red, b.black)) : null;
   return !probes
     ? ["— —", "DC VOLTS"]
     : !b.power
       ? ["0.00", "POWER OFF"]
       : v == null
         ? ["— —", "FLOATING"]
-        : [v.toFixed(2), "V DC"];
+        : [v.toFixed(2).replace(/^-(0.00)$/, "$1"), "V DC"];
 }
 /** The meter can count current once Lesson 9 has introduced it. */
 const amps = () =>
@@ -600,7 +609,8 @@ function tools() {
         t,
         `<svg viewBox="0 0 100 20"><path d="M1 10H28" stroke="#c2caca" stroke-width="3"/><path d="M16 10L40 4H95V16H40Z" fill="${t === "red" ? "#fa563d" : "#131c20"}"/><path d="M44 1v18" stroke="${t === "red" ? "#e34129" : "#1a2125"}" stroke-width="5"/></svg>` +
           (b[t] ? nameOf(b[t]) : t === "red" ? "Red" : "Black"),
-        tool === t ? "active" : "",
+        (tool === t ? "active" : "") +
+          (b[t] && nameOf(b[t]).length > 6 ? " long" : ""),
         undefined,
         'aria-label="' + t + ' probe" data-probe="' + t + '"',
       ),
@@ -639,7 +649,7 @@ function shelf() {
       `aria-label="${label}"` + (chapters[to] ? "" : " disabled"),
     );
   $("shelf").innerHTML =
-    `<article data-hook="sign"><div class="eyebrow">${page ? "Chapter " + page : "Repair shop"}</div><h2>${page ? name : "Little Fixes"}</h2><p>${finished} of ${items.length} restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}<div class="row pager">${turn(page - 1, "Previous chapter", "‹")}<span>${page + 1} / ${chapters.length}</span>${turn(page + 1, "Next chapter", "›")}</div>${s.done.length === projects.length ? btn("finale", finale ? "Lights up" : "Run everything", "orange") : ""}</article>` +
+    `<article data-hook="sign"><div class="eyebrow">${page ? "Chapter " + page : "Repair shop"}</div><h2>${page ? name : "Little Fixes"}</h2><p>${finished} of ${items.length} restored</p>${btn("lessons", "Lessons", "soft", "BookOpen")}<div class="row pager">${turn(page - 1, "Previous chapter", "‹")}<span>${page + 1} / ${chapters.length}</span>${turn(page + 1, "Next chapter", "›")}</div>${s.done.includes("watch") ? btn("finale", finale ? "Lights up" : "Run everything", "orange") : ""}</article>` +
     items.map(card).join("") +
     btn("bench", "<span>Resume bench</span>", "resume");
 }
@@ -656,6 +666,9 @@ function update(persist = true) {
   if (res.trip) {
     b.trip = res.trip;
     b.power = false;
+    // Whatever was in the coil has gone, and the transistor with it.
+    memory.coils = {};
+    if (!learning()) tripped(k, b);
     res = moment();
     beep(100, 0.4);
   }
@@ -692,7 +705,7 @@ function update(persist = true) {
       s.step = 3;
     if (s.step === 3 && res.ledMA > 0.1) s.step = 4;
   }
-  lessonView = learning() ? courseView(s, b, res) : undefined;
+  lessonView = learning() ? courseView(s, b, res, memory) : undefined;
   main.className =
     (s.shelf ? "shop " : "") +
     (learning()
@@ -724,7 +737,10 @@ function update(persist = true) {
         ?.classList.add("cue");
   }
   const notebook = $("note");
-  notebook.style.setProperty("--drawing", `var(--${k}-ink)`);
+  notebook.style.setProperty(
+    "--drawing",
+    `var(--${k === "winch" ? "curtain" : k}-ink)`,
+  );
   notebook.classList.toggle("sheeted", sheeted());
   notebook.dataset.job =
     learning() && s.course.lesson < 8 && !at(4) ? "lesson" : k;
@@ -732,13 +748,14 @@ function update(persist = true) {
   notebook.innerHTML =
     lessonView?.html ??
     (sheeted() && !s.collapsed
-      ? ticket(s, b, res, {
+      ? ticket(s, b, {
           schem: showDiagram,
           legs: showLegs,
           twenty,
           gap: chart.gap().toFixed(2) + " s",
           held: chart.held,
-          news: news,
+          news,
+          line: doing(),
         })
       : note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram));
   $("chart")?.append(chart.el);
@@ -792,16 +809,53 @@ let clock = 0,
   before = 0,
   shown = 0,
   short = false,
-  finale = false;
+  finale = false,
+  /** Where the moving part stood when it was last drawn. */
+  drawn = 0;
+/** What a needle or an eye makes of pulses that are too quick to follow. */
+let slow:
+  | { key: string; volts?: number; ma: number; speed: number; read: number }
+  | undefined;
+/** Follows the train's average, and lets the numbers rest long enough to read. */
+let trail = { key: "", volts: 0, ma: 0, speed: 0 };
+function settle(dt: number) {
+  const key = [b.mode, b.red, b.black, b.power].join(),
+    volts = b.red && b.black ? res.voltage(b.red, b.black) : null,
+    now = { volts: volts ?? 0, ma: res.meterMA, speed: memory.speed };
+  if (trail.key !== key) trail = { key, ...now };
+  else
+    for (const id of ["volts", "ma", "speed"] as const)
+      trail[id] += (now[id] - trail[id]) * (1 - Math.exp(-dt / 0.6));
+  if (slow?.key === key && clock - slow.read < 0.35) return;
+  slow = {
+    ...trail,
+    volts: volts === null ? undefined : trail.volts,
+    read: clock,
+  };
+}
+const easy = () => (slow ? { ...memory, speed: slow.speed } : memory);
+const doing = () => status(cast(), b, res, easy());
+const still = () =>
+  s.reduced || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** How far round or along to draw the moving part. */
+function turned() {
+  const slides = cast() === "curtain" || cast() === "winch";
+  if (!still()) return memory.at;
+  // Without motion, a curtain is either open or closed.
+  const i = res.mA.motor ?? 0;
+  return !slides ? 0 : i > 1 ? 1 : i < -1 ? 0 : Math.round(memory.at);
+}
 /** A capacitor keeps the circuit moving, and so does an input nobody is holding. */
 const animated = () =>
   !s.shelf &&
   !document.hidden &&
-  b.power &&
   lively(cast()) &&
-  (!!b.knob.start ||
-    res.undecided.length > 0 ||
-    b.parts.some((p) => p.kind === "cap"));
+  (memory.speed !== 0 ||
+    Math.abs(res.mA.motor ?? 0) > 1 ||
+    (b.power &&
+      (!!b.knob.start ||
+        res.undecided.length > 0 ||
+        b.parts.some((p) => p.kind === "cap"))));
 function run() {
   if (loop || !(animated() || (finale && s.shelf && !document.hidden))) return;
   before = performance.now();
@@ -810,11 +864,12 @@ function run() {
 document.addEventListener("visibilitychange", run);
 function step(now: number) {
   loop = 0;
-  const gone = Math.min(0.1, (now - before) / 1000);
+  // A frame can carry a time from just before it was asked for.
+  const gone = Math.max(0.001, Math.min(0.1, (now - before) / 1000));
   before = now;
   clock += gone;
   if (finale && s.shelf) {
-    if (now - shown > 60) {
+    if (now - shown > (chapters[page].items.includes("train") ? 30 : 60)) {
       shown = now;
       draw();
     }
@@ -822,38 +877,42 @@ function step(now: number) {
   }
   if (!animated()) return;
   const k = cast(),
-    was = glowOf(k, b, res),
+    was = glowOf(k, b, res, memory),
     level = () =>
       k === "alarm"
         ? res.voltage("wake", "-")
-        : res.voltage(pin(fixtures.lighthouse![0], 3), "-");
+        : res.voltage(pin(fixtures[k]![0], 3), "-");
   if (clock > flips) {
     // An undecided input changes its mind at no particular moment.
     flips = clock + 0.15 + Math.random() * 0.5;
     for (const id of res.undecided) memory.noise[id] = Math.random() < 0.5;
   }
   const busy = b.parts.some((p) => p.kind === "cap");
-  const steps = busy ? Math.max(1, Math.round(gone / tick)) : 1;
+  const steps = busy ? Math.max(1, Math.round(gone / pace(k))) : 1;
   for (let i = 0; i < steps; i++) {
     res = bench(k, b, memory, gone / steps);
     if (res.trip) return update();
+    if (k === "train") settle(gone / steps);
     const t = clock - gone + (gone * (i + 1)) / steps;
-    if ($("chart") && (k !== "alarm" || b.knob.start))
+    if ($("chart") && b.power && (k !== "alarm" || b.knob.start))
       chart.add(t, level() ?? 0);
     if (k === "alarm" && !learning() && b.knob.start && woke(t)) return;
   }
-  if ($("chart") && !chart.held && now - shown > 30) {
+  if ($("chart") && !chart.held && now - shown > (k === "train" ? 400 : 30)) {
     shown = now;
     chart.paint();
   }
   if (learning() && lessonEvent(s.course, b, res)) return update();
-  const levels = glowOf(k, b, res);
+  const levels = glowOf(k, b, res, memory);
   if (levels.some((v, i) => Math.abs(v - was[i]) > 0.02)) draw();
+  else if (Math.abs(turned() - drawn) > 1e-3) draw(true);
   const line = $("message").querySelector("span");
   if (line && !tool && !selected && !moving && !first) {
     const text = learning() ? lessonLine() : describe();
     if (line.innerHTML !== text) line.innerHTML = text;
   }
+  const note = $("doing");
+  if (note && note.textContent !== doing()) note.textContent = doing();
   const [v, unit] = reading(),
     screen = $("screen");
   if (screen && screen.dataset.v !== v + unit) {
@@ -862,7 +921,7 @@ function step(now: number) {
   }
   loop = requestAnimationFrame(step);
 }
-const lessonLine = () => courseView(s, b, res).message;
+const lessonLine = () => courseView(s, b, res, easy()).message;
 /** Starts a timed run from the press of the alarm's button. */
 function begin() {
   const { sheet } = b;
@@ -936,6 +995,10 @@ function layout() {
     extra = (tall - 35) / 2,
     loose = [5, 10, 11, 19].some((l) => at(l));
   $("board").style.setProperty("--tall", String(tall));
+  $("board").toggleAttribute(
+    "data-long",
+    contacts.some((id) => !isHole(id) && nameOf(id).length > 6),
+  );
   $("board").dataset.leads = String(
     contacts.filter((id) => !isHole(id)).length,
   );
@@ -1103,7 +1166,20 @@ const display = () =>
     kind: k as Kind,
     done: s.done.includes(k),
     levels: s.done.includes(k) ? party(k) : [],
+    turn: s.done.includes(k) ? dance(k) : 0,
   }));
+/** The same for whatever moves. A mended curtain stands open the rest of the time. */
+function dance(k: Kind) {
+  const going = finale && !still();
+  if (k === "curtain") return going ? 0.5 + 0.5 * Math.cos(clock * 0.9) : 1;
+  return !going
+    ? 0
+    : k === "dancer"
+      ? (clock * 0.5) % 1
+      : k === "train"
+        ? (clock * 0.18) % 1
+        : 0;
+}
 /** With everything repaired, the whole shop can run at once. */
 function party(k: Kind) {
   if (!finale || s.reduced) return [1, 1];
@@ -1121,17 +1197,19 @@ function party(k: Kind) {
   };
   return moves[k]?.() ?? [1, 1];
 }
-function draw() {
-  const levels = glowOf(cast(), b, res);
+function draw(onlyTurned = false) {
+  const levels = glowOf(cast(), b, res, memory),
+    turn = (drawn = turned());
+  if (stage && onlyTurned) return stage.turn(turn);
   if (stage) {
     stage.draw({
       board: b,
       kind: cast(),
       levels,
+      turn,
       shelf: s.shelf,
       shown: display(),
-      still:
-        s.reduced || matchMedia("(prefers-reduced-motion: reduce)").matches,
+      still: still(),
       course: at(1) ? s.course : undefined,
     });
     $("leads").innerHTML = "";
@@ -1143,7 +1221,14 @@ function draw() {
   }
   if (expecting) return;
   render3D ??= scene($<HTMLCanvasElement>("scene"));
-  render3D(b, cast(), levels, s.shelf ? display().filter((g) => g.done) : []);
+  render3D(
+    b,
+    cast(),
+    levels,
+    turn,
+    s.shelf ? display().filter((g) => g.done) : [],
+  );
+  if (onlyTurned) return;
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
     const d = probe
@@ -2103,6 +2188,17 @@ function action(act: string) {
       else $("toast").hidden = true;
       break;
     }
+    case "lap": {
+      if (!b.power) return toast("Switch on the 5 V supply first.");
+      const { trip, pulses, speed } = lap(b);
+      if (trip) {
+        beep(150, 0.2);
+        return toast(trip);
+      }
+      Object.assign(b.sheet, { pulses, speed });
+      beep(proven("train", b) ? 880 : 420, 0.2);
+      break;
+    }
     case "again":
       haunted();
       return changeJob("jukebox");
@@ -2277,6 +2373,7 @@ function action(act: string) {
         b = s.boards[s.job];
         page = chapterOf(currentProject());
         finale = false;
+        memory = live();
         rest();
         undo = [];
         clearTools();
@@ -2361,8 +2458,8 @@ function action(act: string) {
       beep(640);
       changeJob(j === "robot" ? "radio" : `${j}Lab`);
       workshop();
-      if (j === "watch") {
-        page = chapters.length - 1;
+      if (j === "watch" || j === projects.at(-1)) {
+        page = chapterOf(j);
         action("finale");
       }
       return;

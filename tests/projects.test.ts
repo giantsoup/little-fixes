@@ -16,6 +16,8 @@ import {
   bench,
   checkKeys,
   delay,
+  lap,
+  tripped,
   observe,
   proven,
   sheets,
@@ -114,6 +116,26 @@ export const fixes: Record<string, () => Part[]> = {
     ),
   jukebox: () => jukebox([]),
   watch: () => night(22000),
+  dancer: () =>
+    rewire("dancer", board("dancer").parts, [], [diode("d", "E9", "E2")]),
+  train: () =>
+    rewire(
+      "train",
+      ohms(board("train").parts, "r2", 22000),
+      ["th", "c1"],
+      [edge("th", "A10", "H6"), cap("c1", "I5", "Q6", 1)],
+    ),
+  curtain: () =>
+    rewire(
+      "curtain",
+      board("curtain").parts,
+      [],
+      [
+        edge("x", "G8", "G4", 1000),
+        edge("y", "J3", "Q3"),
+        edge("z", "D5", "D14", 1000),
+      ],
+    ),
 };
 const night = (partner: number) =>
   rewire(
@@ -456,4 +478,124 @@ test("night watch: a trip is named, not called half on", () => {
     ),
     /overload|resistor/i,
   );
+});
+
+/** Runs the bench for a while with its own memory. */
+const run = (
+  k: Kind,
+  b: ReturnType<typeof board>,
+  memory: ReturnType<typeof live>,
+  seconds: number,
+  dt = 0.005,
+) => {
+  let r = bench(k, b, memory, dt);
+  for (let t = dt; t < seconds; t += dt) r = bench(k, b, memory, dt);
+  return r;
+};
+
+test("dancer: the kick kills a bare transistor, and a diode tames it", () => {
+  const b = { ...board("dancer"), power: true },
+    memory = live();
+  b.knob = { turn: 1 };
+  near(run("dancer", b, memory, 1).mA.motor, 48, 0.2);
+  assert.ok(memory.speed > 0.8);
+  b.knob = { turn: 0 };
+  const dead = bench("dancer", b, memory, 0.005);
+  assert.match(dead.trip ?? "", /kick went past 40 V/);
+  tripped("dancer", b);
+  assert.deepEqual(b.sheet, { died: 1 });
+
+  b.parts = fixes.dancer();
+  const fresh = live();
+  b.sheet = {};
+  Object.assign(b, { red: "motorA", black: "motorK" });
+  for (let i = 0; i < 3; i++) {
+    b.knob = { turn: 1 };
+    observe("dancer", b, run("dancer", b, fresh, 0.2));
+    b.knob = { turn: 0 };
+    const off = bench("dancer", b, fresh, 0.005);
+    assert.equal(off.trip, null);
+    near(off.kick, 5.7);
+    observe("dancer", b, off);
+  }
+  near(b.sheet.motor, 4.8, 0.02);
+  near(b.sheet.kick, 5.7);
+  assert.equal(b.sheet.turns, 3);
+  assert.ok(proven("dancer", b));
+
+  // The wrong way round, the diode is a short circuit.
+  b.parts = rewire(
+    "dancer",
+    board("dancer").parts,
+    [],
+    [diode("d", "E2", "E9")],
+  );
+  b.knob = { turn: 1 };
+  assert.match(
+    bench("dancer", b, live(), 0.005).trip ?? "",
+    /diode let current/,
+  );
+});
+
+test("train: the share sets the speed and the capacitor sets the beat", () => {
+  const b = board("train");
+  assert.deepEqual(lap(b), { trip: "", pulses: 0, speed: lap(b).speed });
+  assert.ok(lap(b).speed > 95);
+  b.parts = fixes.train();
+  let { pulses, speed } = lap(b);
+  near(pulses, 1 / (0.693 * 54000 * 1e-6), 1);
+  near(speed, 59, 2);
+  // Ten times the capacitor is the same speed, but she lurches.
+  const slow = b.parts.map((p) => (p.id === "c1" ? { ...p, uf: 10 } : p));
+  ({ pulses, speed } = lap({ ...b, parts: slow }));
+  near(pulses, 2.7, 0.2);
+  near(speed, 59, 3);
+  for (const [r2, inside] of [
+    [10000, false],
+    [22000, true],
+    [68000, false],
+  ] as const) {
+    const at = lap({ ...b, parts: ohms(b.parts, "r2", r2) }).speed;
+    assert.equal(at >= 55 && at <= 63, inside, r2 + " gives " + at);
+  }
+  // Without its diode the pulsing motor kills the transistor.
+  const bare = b.parts.filter((p) => p.kind !== "diode");
+  assert.match(lap({ ...b, parts: bare }).trip, /kick/);
+});
+
+test("curtain: two buttons, two directions, and never both", () => {
+  const b = { ...board("curtain"), power: true };
+  near(rest("curtain", b.parts, { open: 1 }).mA.motor, 46, 0.5);
+  near(rest("curtain", b.parts, { close: 1 }).mA.motor, 0, 0.01);
+  b.parts = fixes.curtain();
+  Object.assign(b, { red: "motorL", black: "motorR" });
+  const memory = live(),
+    hold = (knob: Record<string, number>, seconds = 0.1) => {
+      b.knob = knob;
+      const r = run("curtain", b, memory, seconds);
+      observe("curtain", b, r);
+      return r;
+    };
+  hold({ open: 1 }, 4);
+  assert.equal(memory.at, 1);
+  hold({});
+  hold({ close: 1 }, 1);
+  assert.ok(memory.at > 0 && memory.at < 1);
+  hold({}, 2);
+  assert.equal(memory.speed, 0);
+  near(b.sheet.opening, 4.6, 0.05);
+  near(b.sheet.closing, -4.6, 0.05);
+  assert.equal(b.sheet.rest, 0);
+  assert.ok(proven("curtain", b));
+  assert.match(hold({ open: 1, close: 1 }).trip ?? "", /Both sides/);
+  tripped("curtain", b);
+  assert.deepEqual(b.knob, {});
+  assert.equal(b.sheet.both, 1);
+  // The probes the wrong way round would teach the wrong sign.
+  Object.assign(b, { red: "motorR", black: "motorL", sheet: {} });
+  hold({ open: 1 });
+  assert.deepEqual(b.sheet, {});
+  // A weaker push leaves a transistor half on.
+  const weak = ohms(b.parts, "z", 10000);
+  assert.notEqual(works("curtain", { ...b, parts: weak }), "");
 });

@@ -150,8 +150,8 @@ test("every quiz shows the choice and a retry hint, then confirms a correction",
   assert.equal(quizzes, 6);
 });
 
-test("lessons 8 to 20 can be finished step by step, and saved at every one", () => {
-  for (let l = 8; l <= 20; l++) {
+test("lessons 8 to 23 can be finished step by step, and saved at every one", () => {
+  for (let l = 8; l <= 23; l++) {
     let s = fresh();
     s.done = [...projects.slice(0, l - 6)];
     setupLesson(s, l);

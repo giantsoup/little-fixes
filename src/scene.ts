@@ -199,11 +199,16 @@ const vertex = `
   attribute vec3 position, normal, color;
   uniform vec3 place;
   uniform vec2 view;
+  // For a moving piece: where its axis stands, then its angle, stretch and tilt.
+  uniform vec3 axis, pose;
   varying vec3 n, tint;
   void main() {
-    n = normal;
+    float c = cos(pose.x), s = sin(pose.x), u = cos(pose.z), v = sin(pose.z);
+    mat3 move = mat3(1.0, 0.0, 0.0, 0.0, u, v, 0.0, -v, u) * mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+    n = move * normal;
     tint = color;
-    vec3 p = position * place.z + vec3(place.xy, 0.0);
+    vec3 q = move * (position * vec3(pose.y, 1.0, 1.0)) + axis;
+    vec3 p = q * place.z + vec3(place.xy, 0.0);
     gl_Position = vec4(p.xy / view * 2.0 - 1.0, -p.z / 4000.0, 1.0);
   }`;
 const fragment = `
@@ -214,7 +219,10 @@ const fragment = `
   void main() {
     // A warm key from the upper left, over even fill.
     vec3 key = vec3(1.0, 0.930, 0.855) * 1.76 * max(0.0, dot(normalize(n), normalize(vec3(-3.0, 6.0, 9.0))));
-    vec3 c = tint * glow.rgb * mix(vec3(1.0), (key + 1.78) / 3.14159265, lit);
+    vec3 lamp = mix(vec3(1.0), (key + 1.78) / 3.14159265, min(lit, 1.0));
+    // Gadgets are painted with their own soft highlight.
+    if (lit > 1.5) lamp = vec3(0.63 + 0.37 * n.z + 0.34 * n.y - 0.21 * n.x);
+    vec3 c = tint * glow.rgb * lamp;
     c = clamp(c, 0.0, 1.0);
     gl_FragColor = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), glow.a);
   }`;
@@ -241,7 +249,14 @@ export function scene(canvas: HTMLCanvasElement) {
   const place = at("place"),
     view = at("view"),
     lit = at("lit"),
-    glow = at("glow");
+    glow = at("glow"),
+    axis = at("axis"),
+    pose = at("pose");
+  const planted = () => {
+    gl.uniform3f(axis, 0, 0, 0);
+    gl.uniform3f(pose, 0, 1, 0);
+  };
+  planted();
   gl.enable(gl.DEPTH_TEST);
   // The page shows through wherever a glow reaches past its gadget.
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
@@ -278,10 +293,14 @@ export function scene(canvas: HTMLCanvasElement) {
     seated = once((k: Kind) => fixtures[k] && upload(seats(k))),
     meters = once((mode: Board["mode"]) => upload(meter(mode))),
     gadgets = once((k: Kind) => {
-      const { units, shell, lights } = gadget(k);
+      const { units, shell, moving, lights } = gadget(k);
       return {
         units,
         shell: upload(shell),
+        moving: moving.map(({ mesh, ...way }) => ({
+          ...way,
+          mesh: upload(mesh),
+        })),
         lights: lights.map(({ lens, halo, glow }) => ({
           lens: upload(lens),
           halo: upload(halo),
@@ -303,7 +322,7 @@ export function scene(canvas: HTMLCanvasElement) {
     );
     return r.width > 0;
   }
-  function show3(k: Kind, el: Element | null, levels: number[]) {
+  function show3(k: Kind, el: Element | null, levels: number[], turn: number) {
     if (!el) return;
     const g = gadgets(k);
     if (!over(el, g.units)) return;
@@ -312,6 +331,13 @@ export function scene(canvas: HTMLCanvasElement) {
       ...{ color: glow(levels[i] ?? 0) },
     }));
     show(g.shell);
+    for (const m of g.moving) {
+      const { angle, wide } = m.pose(turn);
+      gl.uniform3f(axis, ...m.axis);
+      gl.uniform3f(pose, angle, wide, m.tilt);
+      show(m.mesh, 2);
+    }
+    if (g.moving.length) planted();
     for (const { lens, color } of lit) show(lens, 0, color.lens);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
@@ -324,7 +350,8 @@ export function scene(canvas: HTMLCanvasElement) {
     b: Board,
     k: Kind,
     levels: number[],
-    shelf: { kind: Kind; levels: number[] }[],
+    turn: number,
+    shelf: { kind: Kind; levels: number[]; turn: number }[],
   ) {
     const ratio = Math.min(2, window.devicePixelRatio);
     w = innerWidth;
@@ -368,11 +395,11 @@ export function scene(canvas: HTMLCanvasElement) {
       if (fixed) show(fixed, 1);
       for (const { mesh } of pieces.values()) show(mesh, 1);
     }
-    show3(k, document.querySelector("#gadget"), levels);
+    show3(k, document.querySelector("#gadget"), levels, turn);
     gl.disable(gl.SCISSOR_TEST);
     if (over(document.querySelector("#meter")!, 84)) show(meters(b.mode), 1);
     for (const g of shelf)
-      show3(g.kind, document.querySelector("#s-" + g.kind), g.levels);
+      show3(g.kind, document.querySelector("#s-" + g.kind), g.levels, g.turn);
   }
   return draw;
 }

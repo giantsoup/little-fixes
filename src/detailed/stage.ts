@@ -31,9 +31,11 @@ type View = {
   kind: Kind;
   /** How brightly each of its lights shines. 1 is as designed. */
   levels: number[];
+  /** How far round or along its moving part is, from 0 to 1. */
+  turn: number;
   shelf: boolean;
   /** The gadgets on this page of the shelf, left to right. */
-  shown: { kind: Kind; levels: number[] }[];
+  shown: { kind: Kind; levels: number[]; turn: number }[];
   still: boolean;
   course?: LampState;
 };
@@ -49,6 +51,7 @@ type Model = {
   /** Where each lead leaves the model. */
   tail: Record<string, V3>;
   light(levels: number[]): void;
+  move?(turn: number): void;
 };
 type Entry = {
   wide: number;
@@ -58,8 +61,12 @@ type Entry = {
   shelf: number;
   tail: Record<string, V3>;
   lights: { at: V3; size: number; color: string; lens: string }[];
+  /** Pieces that turn about an upright axis, or gather towards one side. */
+  moving?: { at: V3; way: "turn" | "slide"; tilt?: number }[];
 };
 const made = models as unknown as Partial<Record<Kind, Entry>>;
+/** Lesson 23 borrows the curtain, with an empty board. */
+const artOf = (k: Kind) => (k === "winch" ? "curtain" : k);
 const two = ([x, y, z]: V3, at = 0, a = "anode", k = "cathode") => ({
   [a]: [at - x, y, z] as V3,
   [k]: [at + x, y, z] as V3,
@@ -368,9 +375,26 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
       };
     });
     if (glass) g.add(glass);
+    const movers = (spec.moving ?? []).map(({ at, way, tilt = 0 }, i) => {
+      // Tip the axis upright, move the piece, and tip it back.
+      const tipped = new T.Group(),
+        axis = new T.Group(),
+        level = new T.Group(),
+        body = art.mesh("move" + i)!;
+      tipped.position.set(...at);
+      tipped.rotation.x = tilt;
+      level.rotation.x = -tilt;
+      body.position.sub(new T.Vector3(...at));
+      g.add(tipped.add(axis.add(level.add(body))));
+      return (turn: number) => {
+        if (way === "turn") axis.rotation.y = turn * 2 * Math.PI;
+        else axis.scale.x = 1 - 0.76 * turn;
+      };
+    });
     return {
       ...spec,
       g,
+      move: (turn) => movers.forEach((go) => go(turn)),
       light: (levels) => lights.forEach((show, i) => show(levels[i] ?? 0)),
     };
   }
@@ -626,7 +650,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
   const live = new Map<string, { key: string; g: T.Group }>();
   function sync() {
     const { board: b, course, kind } = view!;
-    want(kind);
+    want(artOf(kind));
     if (view!.shelf) for (const g of view!.shown) want(g.kind);
     dress(kind);
     // clipboard
@@ -727,7 +751,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     }
 
     // gadget on the bench
-    const g = gadgets.get(kind);
+    const g = gadgets.get(artOf(kind));
     const r = rects.gadget;
     if (g) {
       const a = (r.w * unit()) / g.wide,
@@ -1034,8 +1058,8 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     }
   }
   function gadgetPoses() {
-    const { levels, shown } = view!;
-    const now = active(),
+    const { levels, shown, turn } = view!;
+    const now = artOf(active()),
       where = spots(shown.length);
     for (const [name, g] of gadgets) {
       const shadow = shadowOf("shelf-" + name),
@@ -1047,7 +1071,10 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
         g.g.position.copy(bench.p);
         g.g.quaternion.copy(bench.q);
         g.g.scale.setScalar(bench.s);
-        if (g.g.visible) g.light(levels);
+        if (g.g.visible) {
+          g.light(levels);
+          g.move?.(turn);
+        }
         shadow.visible = false;
         continue;
       }
@@ -1064,8 +1091,10 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
       g.g.position.y += Math.sin(k * Math.PI) * 2.4;
       g.g.quaternion.slerpQuaternions(bench.q, perch.q, k);
       g.g.scale.setScalar(T.MathUtils.lerp(bench.s, perch.s, k));
-      const rested = shown[index].levels;
-      g.light(k < 0.5 || (working && !rested.length) ? levels : rested);
+      const rested = shown[index].levels,
+        busy = k < 0.5 || (working && !rested.length);
+      g.light(busy ? levels : rested);
+      g.move?.(busy ? turn : shown[index].turn);
       shadow.visible = k > 0.96;
       shadow.position.set(perch.p.x, shelfY + 0.01, perch.p.z);
       shadow.scale.set(g.wide * g.shelf * 0.95, 1, 2.6);
@@ -1171,7 +1200,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     const inside = [
       board,
       leads,
-      ...[gadgets.get(active())?.g ?? []].flat(),
+      ...[gadgets.get(artOf(active()))?.g ?? []].flat(),
       shadowOf("board"),
       shadowOf("gadget"),
     ];
@@ -1229,6 +1258,13 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
       }
       wake();
     },
+    /** Moves the gadget on the bench, when nothing else has changed. */
+    turn(to: number) {
+      if (!view) return;
+      view.turn = to;
+      dirty = true;
+      wake();
+    },
     measure,
     /** Where each tag on a page of the shelf hangs. */
     hooks(items: Kind[]): Record<string, { x: number; y: number }> {
@@ -1240,7 +1276,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     },
     /** A gadget's place on the bench, in board units, at the scale of the approved renders. */
     size(k: Kind): [number, number] {
-      const entry = made[k];
+      const entry = made[artOf(k)];
       if (k === "robot") return [18, 19.3];
       if (k === "radio") return [20, 15];
       if (k === "pair") return [27.8, 8.6];

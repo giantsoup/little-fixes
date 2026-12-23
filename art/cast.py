@@ -1,4 +1,4 @@
-"""The rest of the repair shelf: thirteen gadgets in the same tin, enamel and brass as the robot and radio.
+"""The rest of the repair shelf: sixteen gadgets in the same tin, enamel and brass as the robot and radio.
 
   .venv/bin/python cast.py preview [names]   art/out/cast-preview.png, with the live materials
   .venv/bin/python cast.py bake [names]      <name>-raw.glb, atlases, ticket drawing and src/detailed/cast.json
@@ -9,6 +9,7 @@ After a bake run pack.py with the same names; run.sh does all three steps. node 
 project root, tests the packed files against the game's reader, lead list and size budget.
 
 Everything stands upright on z=0 facing -Y. Lenses and glass are separate meshes already in position.
+So are the pieces that move, which share the gadget's atlas. They're modelled where they rest.
 """
 
 import json
@@ -1170,6 +1171,302 @@ def harbour():
     lathe(BLACK, [(0, 2.34)] + p + [(0, 2.91)], *LAMP, 0, n=36, smooth=70)
 
 
+# ---- music-box dancer ----
+ROSE = coat("rose", 0xC4566C, 0x8A2E45, 0.35)
+TULLE = cloth("tulle", 0xF0C4C4, 0xCB8E98, 40)
+TULLEDEEP = cloth("tulledeep", 0xD88A98, 0xA85668, 40)
+BISQUE = glaze("bisque", 0xEFD0B0, 0xD9A88A, 0.3)
+MIRROR = plastic("mirror", 0x7F9CA8, 0.16, 0.02, 0.1)
+CASE = 1.36  # the top of the box
+
+
+def lidded(grow, foot, n=20):
+    """A rounded lid: straight sides, then a low arch."""
+    w, spring, rise = 1.72 - grow, 3.5, 1.16 - grow
+    return [(-w, foot), (w, foot)] + [(w * math.cos(a), spring + rise * math.sin(a)) for a in np.linspace(0, pi, n)]
+
+
+def dancer():
+    f = -0.96
+    box(WALNUTX, 0, 0, 0.2, 3.5, 1.9, 1.06, 0.05)
+    box(WALNUTX, 0, 0, 0.1, 3.76, 2.1, 0.2, 0.06)
+    box(BRASS, 0, 0, 1.25, 3.62, 2.0, 0.08, 0.025)
+    box(VELVET, 0, 0, 1.3, 3.4, 1.8, 0.04, 0.01)
+    for x in (-1.6, 1.6):
+        for y in (-0.8, 0.8):
+            ball(BRASS, x, y, 0.09, 0.13, 16, 0.75)
+        for z in (0.34, 1.14):
+            box(BRASS, x * 1.05, f, z, 0.18, 0.1, 0.16, 0.025)
+    for x, z, a, b in ((0, 0.42, 3.0, 0.04), (0, 1.14, 3.0, 0.04), (-1.5, 0.42, 0.04, 0.76), (1.5, 0.42, 0.04, 0.76)):
+        box(MAPLE, x, f, z, a, 0.03, b, 0.006)
+    for s in (-1, 1):
+        for k in range(3):
+            puff(MAPLE if k % 2 else BRASS, star(0.15 - 0.02 * k, 0.06, 4, s * (0.66 + 0.33 * k), 0.8), 0.02, f, 1, 0.02, smooth=0)
+    bezel(0, f - 0.02, 0.8, 0.24, 0.12, 0.14)
+    # the lid, thrown open behind her, and its mirror
+    cut(WALNUT, lidded(0, 1.28), 0.62, 0.34, 0.06)
+    ring(BRASS, lidded(0.13, 1.4), lidded(0.22, 1.48), 0.57, 0.08, 0.02)
+    cut(MIRROR, lidded(0.2, 1.44), 0.6, 0.04, 0.0)
+    for x, z, r in ((-1.2, 3.66, 0.11), (1.2, 3.66, 0.11), (-0.86, 4.16, 0.09), (0.86, 4.16, 0.09), (0, 4.4, 0.13)):
+        puff(BRASS, star(r, r * 0.42, 5, x, z), 0.03, 0.59, 1, 0.02, smooth=0)
+    # the turntable's fixed collar
+    lathe(BRASS, [(0.98, 0), (0.98, 0.05), (0.92, 0.09), (0.84, 0.09), (0.82, 0.03)], 0, -0.12, 1.32, n=56)
+    ports((-0.6, 0, 0.6), -1.045, 0.2, 0.062)
+
+
+def ruffle(mat, r0, r1, z0, z1, wave, waves, n=96, rows=4, turn=0.0):
+    """A gathered skirt: a ring whose hem ripples more the further it is from the waist."""
+    v, f = [], []
+    for i in range(n):
+        a = 2 * pi * i / n
+        for j in range(rows):
+            t = j / (rows - 1)
+            r = r0 + (r1 - r0) * t
+            z = z0 + (z1 - z0) * t**1.6 + wave * t * t * math.sin(waves * a + turn)
+            v.append((r * math.cos(a), r * math.sin(a), z))
+    for i in range(n):
+        for j in range(rows - 1):
+            p, q = i * rows + j, (i + 1) % n * rows + j
+            f.append((p, p + 1, q + 1, q))
+    o = add("ruffle", mesh_from(v, f), mat, 70)
+    m = o.modifiers.new("s", "SOLIDIFY")
+    m.thickness = 0.022
+    return o
+
+
+def ballerina():
+    def figure():
+        lathe(BRASS, [(0, 0.0), (0.8, 0.0), (0.8, 0.05), (0.72, 0.09), (0, 0.1)], n=48)
+        torus(OLD, 0, 0, 0.09, 0.6, 0.02, n=48, m=6)
+        # one leg on its toe, the other drawn up to the knee
+        tube(BISQUE, [(0, 0, 0.1), (0.0, 0, 0.32), (0.015, 0, 0.72), (0, 0, 1.2)], 0.085, 6, 10, taper=[0.35, 0.72, 0.8, 1.25])
+        tube(BISQUE, [(0.05, -0.02, 1.2), (0.5, -0.16, 0.98)], 0.095, 4, 10)
+        ball(BISQUE, 0.5, -0.16, 0.98, 0.095, 14)
+        tube(BISQUE, [(0.5, -0.16, 0.98), (0.28, -0.12, 0.78), (0.1, -0.08, 0.62)], 0.088, 5, 10, taper=[1.0, 0.8, 0.35])
+        for p, q in (((0, 0, 0.09), (0, 0, 0.27)), ((0.24, -0.11, 0.745), (0.08, -0.075, 0.6))):
+            tube(ROSE, [p, q], 0.062, 2, 10)
+        ruffle(TULLEDEEP, 0.12, 0.98, 1.24, 1.12, 0.05, 14, turn=1.2)
+        ruffle(TULLE, 0.12, 1.06, 1.31, 1.24, 0.055, 16)
+        ruffle(TULLE, 0.12, 0.72, 1.38, 1.36, 0.045, 12, 72, 3, 0.6)
+        for i in range(14):
+            a = 2 * pi * i / 14
+            ball(BRASS, 1.0 * math.cos(a), 1.0 * math.sin(a), 1.29, 0.032, 8)
+        lathe(ROSE, flow([(0.0, 1.22), (0.2, 1.24), (0.19, 1.42), (0.17, 1.55), (0.24, 1.86), (0.22, 1.98), (0.12, 2.04), (0.0, 2.05)], 4), n=36, smooth=60)
+        torus(BRASS, 0, 0, 1.45, 0.185, 0.022, n=36, m=6)
+        lathe(BISQUE, [(0.13, 2.0), (0.075, 2.1), (0.07, 2.24)], n=24)
+        ball(BISQUE, 0, 0, 2.44, 0.25, 32, 1.06)
+        # hair, bun and a brass band
+        o = ball(CHOC, 0, 0.035, 2.48, 0.262, 32, 1.02)
+        o.rotation_euler = (-0.25, 0, 0)
+        ball(BISQUE, 0, -0.075, 2.41, 0.2, 28, 1.05)
+        ball(CHOC, 0, 0.05, 2.8, 0.14, 22, 0.9)
+        torus(BRASS, 0, 0.045, 2.715, 0.105, 0.026, n=28, m=6)
+        for s in (-1, 1):
+            ball(INKY, s * 0.085, -0.262, 2.44, 0.026, 10)
+            ball(BLUSH, s * 0.13, -0.215, 2.36, 0.045, 12, 0.8)
+            # both arms raised in a ring above her head
+            tube(BISQUE, [(s * 0.18, 0, 1.93), (s * 0.56, -0.04, 2.2), (s * 0.58, -0.08, 2.68), (s * 0.13, -0.1, 3.06)], 0.07, 7, 10, taper=[1.15, 1.0, 0.85, 0.5])
+            ball(BISQUE, s * 0.11, -0.1, 3.075, 0.05, 10)
+        ball(SCARLET, 0, -0.29, 2.33, 0.032, 10, 0.6)
+
+    group(figure, (0, -0.12, 1.36), scale=0.98)
+
+
+# ---- tabletop train ----
+MEADOW = cloth("meadow", 0x5E8448, 0x37562F, 22)
+PINE = cloth("pine", 0x2F5A3C, 0x1A3726, 12)
+SOUP = glaze("soup", 0xD9702C, 0xA84A1A, 0.12)
+TRAY = (0, -0.12, 2.12)
+TIP = 0.82  # how far the tray leans towards the viewer
+TRACK = 1.72
+
+
+def train():
+    # an easel holds the tray up to be looked at
+    box(WALNUTX, 0, 0.1, 0.1, 4.0, 2.0, 0.24, 0.06)
+    box(BRASS, 0, 0.1, 0.33, 3.86, 1.9, 0.04, 0.012)
+    for x in (-1.75, 1.75):
+        for y in (-0.7, 0.9):
+            ball(BRASS, x, y, 0.09, 0.13, 16, 0.75)
+    for s in (-1, 1):
+        box(WALNUT, s * 0.95, 0.5, 0.3, 0.26, 0.3, 1.9, 0.05, (-0.12, 0, 0))
+
+    def tray():
+        lathe(WALNUT, [(0, -0.26), (2.12, -0.26), (2.26, -0.2), (2.3, -0.06), (2.28, 0.1), (2.2, 0.14), (2.12, 0.08), (2.1, -0.02)], n=96, smooth=50)
+        torus(BRASS, 0, 0, -0.06, 2.3, 0.03, n=96, m=6)
+        lathe(MEADOW, [(2.12, -0.02), (1.2, 0.0), (0, 0.0)], n=72, smooth=60)
+        for i in range(36):
+            a = 2 * pi * i / 36
+            box(WALNUTX, TRACK * math.sin(a), -TRACK * math.cos(a), 0.0, 0.1, 0.5, 0.045, 0.0, (0, 0, a))
+        for r in (TRACK - 0.13, TRACK + 0.13):
+            torus(TIN, 0, 0, 0.075, r, 0.026, n=96, m=6)
+        # soup for one, dead center
+        lathe(MILK, [(0, 0.0), (1.12, 0.03), (1.2, 0.09), (1.17, 0.11), (0.8, 0.06), (0, 0.05)], n=64, smooth=60)
+        torus(COBALT, 0, 0, 0.1, 1.1, 0.022, n=64, m=6)
+        lathe(TEAL, [(0.4, 0.05), (0.46, 0.1), (0.78, 0.3), (0.9, 0.56), (0.92, 0.6), (0.88, 0.62), (0.8, 0.52), (0.76, 0.46)], n=64, smooth=60)
+        torus(BRASS, 0, 0, 0.6, 0.9, 0.025, n=64, m=6)
+        lathe(SOUP, [(0.8, 0.49), (0.4, 0.505), (0, 0.51)], n=48, smooth=70)
+        q = random.Random(4)
+        for i in range(9):
+            a, r = i * 2.4, 0.18 + 0.055 * i
+            ball((MUSTARD, GREEN, SCARLET)[i % 3], r * math.cos(a), r * math.sin(a), 0.52, 0.06 + 0.03 * q.random(), 12, 0.6)
+        tube(TIN, [(0.42, 0.3, 0.55), (0.72, 0.62, 0.86), (1.0, 0.98, 1.06)], 0.05, 5, 8, taper=[1.3, 0.8, 1.2])
+        for x, y, h in ((-1.24, 0.42, 0.52), (-1.1, 0.72, 0.4), (1.3, -0.05, 0.42)):
+            cyl(CHOC, x, y, 0, 0.04, 0.12, n=10)
+            for k in range(3):
+                lathe(PINE, [(0.02, 0.08 + 0.26 * k * h), (0.21 - 0.05 * k, 0.1 + 0.26 * k * h * 1.6), (0, h * (0.62 + 0.2 * k))], x, y, 0, n=14, smooth=60)
+
+    group(tray, TRAY, (TIP, 0, 0))
+    # the signal beside the line
+    cyl(DARKTIN, 1.78, 0.5, 0.3, 0.06, 3.75, n=20)
+    lathe(BRASS, [(0.17, 0), (0.17, 0.08), (0.09, 0.14), (0.07, 0.2)], 1.78, 0.5, 0.34, n=24)
+    group(lambda: slab(DARKTIN, 0.62, 0.72, 0.24, 0.16, r=0.04), (1.78, 0.44, 4.16), F)
+    bezel(1.78, 0.2, 4.16, 0.17, 0.07, 0.12)
+    tube(DARKTIN, [(1.56, 0.1, 4.32), (1.62, 0.02, 4.42), (1.78, -0.02, 4.46), (1.94, 0.02, 4.42), (2.0, 0.1, 4.32)], 0.045, 4, 6)
+    lathe(BRASS, [(0.09, 0), (0.06, 0.08), (0, 0.13)], 1.78, 0.32, 4.5, n=16)
+    ports((-0.5, 0.5), -0.885, 0.2, 0.07)
+
+
+def rolling():
+    """Engine and two cars, all on one circle, so they turn as one."""
+
+    def wheels(xs, r):
+        for x in xs:
+            for s in (-1, 1):
+                lathe(BLACKK, [(0, 0), (r * 0.8, 0), (r, 0.02), (r, 0.06), (0, 0.06)], x, s * 0.17 + 0.03, r, F, 20)
+                lathe(BRASS, [(r * 0.4, 0.06), (r * 0.3, 0.09), (0, 0.09)], x, s * 0.17 + 0.03, r, F, 12)
+
+    def engine():
+        wheels((-0.34, -0.04, 0.24), 0.105)
+        box(BLACKK, 0, 0, 0.13, 1.02, 0.32, 0.12, 0.03)
+        lathe(SCARLET, [(0, 0), (0.17, 0), (0.19, 0.03), (0.19, 0.64), (0, 0.64)], -0.16, 0, 0.42, (0, pi / 2, 0), 32)
+        lathe(BLACKK, [(0.2, 0), (0.2, 0.1), (0.16, 0.14), (0, 0.16)], 0.44, 0, 0.42, (0, pi / 2, 0), 32)
+        for x in (-0.02, 0.28):
+            torus(BRASS, x, 0, 0.42, 0.193, 0.018, (0, pi / 2, 0), 32, 6)
+        lathe(BLACKK, [(0.06, 0.56), (0.06, 0.8), (0.12, 0.9), (0.125, 0.94), (0.08, 0.94), (0, 0.9)], 0.38, 0, 0, n=24)
+        lathe(BRASS, [(0.09, 0.56), (0.09, 0.64), (0.06, 0.71), (0, 0.73)], 0.12, 0, 0, n=20)
+        box(SCARLET, -0.32, 0, 0.24, 0.36, 0.42, 0.44, 0.03)
+        for s in (-1, 1):
+            box(CREAM, -0.32, s * 0.2, 0.45, 0.2, 0.04, 0.17, 0.015)
+        box(DARKTIN, -0.32, 0, 0.67, 0.46, 0.52, 0.06, 0.02)
+        ball(BRASS, 0.62, 0, 0.53, 0.06, 14)
+        cut(BRASS, [(0.5, 0.1), (0.66, 0.05), (0.5, 0.26)], -0.15, 0.3, 0.01)
+
+    def tender():
+        wheels((-0.2, 0.2), 0.095)
+        box(BLACKK, 0, 0, 0.12, 0.74, 0.32, 0.1, 0.02)
+        box(TEAL, 0, 0, 0.21, 0.7, 0.4, 0.27, 0.03)
+        box(BRASS, 0, 0, 0.46, 0.73, 0.43, 0.035, 0.012)
+        for i in range(8):
+            ball(COOKIE, -0.24 + 0.16 * (i % 4), -0.08 + 0.16 * (i // 4), 0.52 + 0.02 * (i % 3), 0.105, 12, 0.85)
+
+    def coach():
+        wheels((-0.2, 0.2), 0.095)
+        box(BLACKK, 0, 0, 0.12, 0.76, 0.32, 0.1, 0.02)
+        box(MUSTARD, 0, 0, 0.21, 0.74, 0.4, 0.4, 0.03)
+        box(CREAM, 0, 0, 0.4, 0.75, 0.415, 0.03, 0.006)
+        for x in (-0.23, 0, 0.23):
+            box(BLUSH, x, 0, 0.44, 0.14, 0.42, 0.12, 0.01)
+        box(SCARLET, 0, 0, 0.6, 0.82, 0.48, 0.06, 0.025)
+
+    def cars():
+        for behind, make in ((0.0, engine), (0.55, tender), (1.03, coach)):
+            a = 0.12 - behind
+            group(make, (TRACK * math.sin(a), -TRACK * math.cos(a), 0.1), (0, 0, a))
+
+    group(cars, TRAY, (TIP, 0, 0))
+
+
+# ---- toy theater ----
+CRIMSON = cloth("crimson", 0x9A1C2C, 0x560C18, 34)
+SKY = coat("sky", 0x24386C, 0x141F44, 0.15)
+HILL = coat("hill", 0x3C6474, 0x233F50, 0.2)
+HILLNEAR = coat("hillnear", 0x4E7C58, 0x2C5038, 0.2)
+OPENING = 2.02  # half the width between the pillars
+
+
+def curtain():
+    f = -0.62
+    box(WALNUTX, 0, 0, 0.1, 4.8, 1.9, 0.72, 0.06)
+    box(BRASS, 0, 0, 0.8, 4.66, 1.8, 0.05, 0.015)
+    box(WALNUTX, 0, 0, 0.84, 4.56, 1.7, 0.05, 0.012)
+    for x in (-2.1, 2.1):
+        for y in (-0.7, 0.7):
+            ball(BRASS, x, y, 0.09, 0.13, 16, 0.75)
+    for s in (-1, 1):
+        for k in range(3):
+            puff(MAPLE if k % 2 else BRASS, star(0.16, 0.07, 4, s * (0.72 + 0.56 * k), 0.46), 0.02, -0.95, 1, 0.02, smooth=0)
+    puff(BRASS, star(0.24, 0.1, 5, 0, 0.47), 0.04, -0.95, 1, 0.03, smooth=0)
+    # night scenery on three flats
+    cut(SKY, [(-2.1, 0.88), (2.1, 0.88), (2.1, 4.0), (-2.1, 4.0)], 0.62, 0.08, 0.0)
+    cut(HILL, [(-2.1, 0.88), (2.1, 0.88)] + flow([(2.1, 1.7), (1.3, 1.95), (0.5, 1.55), (-0.5, 2.1), (-1.3, 1.9), (-2.1, 1.5)], 6), 0.48, 0.05, 0.012)
+    cut(HILLNEAR, [(-2.1, 0.88), (2.1, 0.88)] + flow([(2.1, 1.45), (1.2, 1.3), (0.2, 1.5), (-0.9, 1.25), (-2.1, 1.35)], 6), 0.32, 0.05, 0.012)
+    tube(OLD, [(0.62, 0.5, 4.0), (0.62, 0.5, 3.22)], 0.012, 1, 5)
+    cut(BRASS, crescent(0.55, 2.86, 0.42, 0.35), 0.46, 0.08, 0.02)
+    for x, z, r in ((-1.1, 3.1, 0.12), (-0.45, 2.7, 0.08), (-1.5, 2.5, 0.08), (1.45, 3.2, 0.1), (1.5, 2.5, 0.07), (-0.2, 3.35, 0.07)):
+        puff(BRASS, star(r, r * 0.42, 5, x, z), 0.03, 0.6, 1, 0.02, smooth=0)
+    # a cottage on the near hill
+    box(MILK, -0.95, 0.24, 1.28, 0.42, 0.14, 0.32, 0.015)
+    cut(SCARLET, [(-1.24, 1.58), (-0.66, 1.58), (-0.95, 1.86)], 0.15, 0.2, 0.015)
+    box(MUSTARD, -1.03, 0.165, 1.38, 0.1, 0.02, 0.12)
+    box(CHOC, -0.84, 0.165, 1.28, 0.11, 0.02, 0.2)
+    # the arch in front
+    for s in (-1, 1):
+        box(CREAM, s * 2.14, f + 0.2, 0.88, 0.44, 0.4, 2.86, 0.04)
+        for x in (-0.11, 0, 0.11):
+            tube(BRASS, [(s * 2.14 + x, f - 0.005, 1.2), (s * 2.14 + x, f - 0.005, 3.44)], 0.022, 1, 6)
+        for z, w in ((0.88, 0.54), (3.58, 0.56)):
+            box(BRASS, s * 2.14, f + 0.18, z, w, 0.5, 0.18, 0.04)
+    box(CREAM, 0, f + 0.2, 3.72, 4.78, 0.42, 0.4, 0.05)
+    box(BRASS, 0, f + 0.18, 4.08, 4.9, 0.52, 0.09, 0.03)
+    puff(BRASS, oval(0.62, 0.4, 32, 0, 4.0), 0.1, f - 0.02, 3, 0.05)
+    puff(SCARLET, oval(0.48, 0.28, 32, 0, 4.0), 0.06, f - 0.12, 2, 0.02)
+    puff(BRASS, star(0.2, 0.085, 5, 0, 4.0), 0.04, f - 0.18, 1, 0.03, smooth=0)
+    # swags along the top of the opening
+    for i in range(5):
+        x = -1.52 + i * 0.76
+        swag = [(x - 0.42, 3.76), (x + 0.42, 3.76)] + [(x + 0.42 * math.cos(a), 3.72 - 0.42 * math.sin(a)) for a in np.linspace(0, pi, 14)]
+        puff(CRIMSON, swag, 0.12, f + 0.16 - 0.02 * (i % 2), 3, 0.03)
+        tube(BRASS, [(x + 0.41 * math.cos(a), f + 0.12 - 0.02 * (i % 2), 3.72 - 0.41 * math.sin(a)) for a in np.linspace(0, pi, 9)], 0.03, 3, 6)
+    # sockets for the footlights
+    for i in range(5):
+        lathe(BRASS, [(0.2, 0), (0.2, 0.05), (0.15, 0.09), (0.13, 0.05), (0, 0.04)], -1.4 + i * 0.7, -0.74, 0.88, n=24)
+    for x in (-1.0, -0.33, 0.33, 1.0):
+        port(x, -0.96, 0.2, 0.07)
+
+
+def footlights():
+    for i in range(5):
+        p = [(0.12, -0.02)] + [(0.125 * math.cos(a), 0.05 + 0.14 * math.sin(a)) for a in np.linspace(0, pi / 2, 7)]
+        lathe(BLACK, p, -1.4 + i * 0.7, -0.74, 0.92, n=20, smooth=80)
+
+
+def drape(s):
+    """Half the curtain, closed. The stage gathers it towards its own pillar."""
+
+    def make():
+        n, rows, folds = 72, 5, 6
+        v, f = [], []
+        for i in range(n + 1):
+            t = i / n
+            for j in range(rows):
+                h = j / (rows - 1)
+                deep = 0.1 * (1.15 - 0.45 * h)
+                v.append((s * OPENING * (1 - t), -0.12 - deep * math.sin(2 * pi * folds * t), 0.94 + 2.86 * h))
+        for i in range(n):
+            for j in range(rows - 1):
+                p, q = i * rows + j, (i + 1) * rows + j
+                f.append((p, p + 1, q + 1, q) if s > 0 else (p, q, q + 1, p + 1))
+        o = add("drape", mesh_from(v, f), CRIMSON, 80)
+        m = o.modifiers.new("s", "SOLIDIFY")
+        m.thickness = 0.04
+        m.offset = -1
+        for z, r in ((1.0, 0.045), (1.12, 0.02)):
+            tube(BRASS, [(v[i * rows][0], v[i * rows][1] - 0.012, z) for i in range(0, n + 1, 3)], r, 2, 6)
+
+    return make
+
+
 AMBERGLOW, BLUEGLOW = "#ff9a2e", "#4aa8ff"
 
 # name: builder, lenses, glass, then what the stage needs, in its own axes: y up, z towards the viewer.
@@ -1238,6 +1535,24 @@ CAST = {
         fn=grown(watchman), lens=[grown(harbour)], deep=1.0, mid=2.35,
         tail={"sensor": (-0.66, 0.121, 0.95), "set": (0, 0.121, 0.95), "lampK": (0.66, 0.121, 0.95)},
         lights=[((1.232, 2.89, 1.1), 3.0, "#ffb652", "#5a3c16")],
+    ),
+    "dancer": dict(
+        fn=dancer, lens=[lambda: lens(0, -0.99, 0.8, 0.23, 0.5)], deep=1.06, mid=2.35,
+        tail={"turn": (-0.6, 0.2, 1.12), "motorA": (0, 0.2, 1.12), "motorK": (0.6, 0.2, 1.12)},
+        lights=[((0, 0.8, 1.2), 2.2, "#ffd08a", "#5a4020")],
+        moving=[dict(fn=ballerina, at=(0, 0, 0.12), way="turn")],
+    ),
+    "train": dict(
+        fn=train, lens=[lambda: lens(1.78, 0.17, 4.16, 0.165, 0.5)], deep=1.6, mid=2.35,
+        tail={"motorA": (-0.5, 0.2, 0.96), "motorK": (0.5, 0.2, 0.96)},
+        lights=[((1.78, 4.16, 0.05), 1.8, "#6dff8a", "#0c3a18")],
+        moving=[dict(fn=rolling, at=(TRAY[0], TRAY[2], -TRAY[1]), way="turn", tilt=TIP)],
+    ),
+    "curtain": dict(
+        fn=curtain, lens=[footlights], deep=0.95, mid=2.1,
+        tail={"close": (-1.0, 0.2, 1.04), "motorL": (-0.33, 0.2, 1.04), "motorR": (0.33, 0.2, 1.04), "open": (1.0, 0.2, 1.04)},
+        lights=[((0, 1.1, 1.0), 4.2, "#ffd89a", "#5c4a2c")],
+        moving=[dict(fn=drape(s), at=(s * OPENING, 0, 0), way="slide") for s in (-1, 1)],
     ),
 }
 
@@ -1337,6 +1652,22 @@ def pieces(b, same):
     return out
 
 
+def around_all(o):
+    """Which of six sides each face of a turning piece looks to, with every side the same size."""
+    import bmesh
+
+    b = bmesh.from_edit_mesh(o.data)
+    uv = b.loops.layers.uv.active
+    for f in b.faces:
+        n = f.normal
+        k = max(range(3), key=lambda i: abs(n[i]))
+        i, j = [q for q in range(3) if q != k]
+        for l in f.loops:
+            # Each side has its own patch of the plane, so packing keeps them apart.
+            l[uv].uv = (l.vert.co[i] * 0.7 + 20 * k + (10 if n[k] > 0 else 0), l.vert.co[j] * 0.7)
+    bmesh.update_edit_mesh(o.data)
+
+
 def unwrap(objs):
     """Project every part from the front, with its walls flared out around it or folded into its middle.
 
@@ -1350,6 +1681,9 @@ def unwrap(objs):
         return c[0] + (p.x - c[0]) * s, c[1] + (p.z - c[1]) * s
 
     for o in objs:
+        if o.get("turns"):
+            around_all(o)
+            continue
         b = bmesh.from_edit_mesh(o.data)
         uv = b.loops.layers.uv.active
         b.faces.ensure_lookup_table()
@@ -1407,6 +1741,9 @@ def assemble(name, at=(0, 0, 0)):
     made = {name: build(name, spec["fn"], at)}
     for i, f in enumerate(spec["lens"]):
         made[f"lens{i}"] = build(f"lens{i}", f, at)
+    for i, m in enumerate(spec.get("moving", [])):
+        made[f"move{i}"] = o = build(f"move{i}", m["fn"], at)
+        o["turns"] = m["way"] == "turn"
     if spec.get("glass"):
         made["glass"] = build("glass", spec["glass"], at)
     return made
@@ -1422,6 +1759,7 @@ def describe(name, parts):
         wide=near(wide), high=near(high), deep=spec["deep"], mid=spec["mid"],
         shelf=near(min(3.4 / high, 3.2 / wide), 3), tail={k: list(v) for k, v in spec["tail"].items()},
         lights=[dict(at=list(a), size=s, color=c, lens=l) for a, s, c, l in spec["lights"]],
+        **({"moving": [{k: list(v) if k == "at" else v for k, v in m.items() if k != "fn"} for m in spec["moving"]]} if "moving" in spec else {}),
     )
 
 
@@ -1439,11 +1777,14 @@ def bake_cast(names):
         lost = [k for k, (y, _) in before.items() if k not in after or abs(after[k][0] - y) > 0.01]
         if len(inside_out) + len(lost) > 3:
             print("WARNING", name, "inside out at", inside_out[:: 1 + len(inside_out) // 8], "lost at", lost[:: 1 + len(lost) // 8], flush=True)
+        movers = [o for k, o in made.items() if k.startswith("move")]
+        for o in movers:
+            print(o.name, "faces", len(o.data.polygons), "hidden", cull(o), flush=True)
         # Lenses would shade and fill their sockets, so they wait outside.
         for k, o in made.items():
-            if k != name:
+            if k != name and o not in movers:
                 o.location = (0, 200, 0)
-        bake_atlas(name, 1024, [body], unwrap)
+        bake_atlas(name, 1024, [body, *movers], unwrap, bool(movers))
         bare(made.values())
         print(name, "TRIS", {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in made.values()})
         bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}-raw.glb"), export_materials="NONE", export_yup=True, export_apply=True)
@@ -1554,7 +1895,10 @@ def picture(names, path, packed=False, columns=5, cell=420, samples=48, beside=T
                 made[k] = o = bpy.data.objects.new(k, me)
                 scene.collection.objects.link(o)
                 o.location = at
-            made[name].data.materials.append(painted(name))
+            skin = painted(name)
+            for k, o in made.items():
+                if k == name or k.startswith("move"):
+                    o.data.materials.append(skin)
         else:
             made = assemble(name, at)
         for j, light_ in enumerate(CAST[name]["lights"]):

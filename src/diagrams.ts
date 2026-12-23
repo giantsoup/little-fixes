@@ -45,6 +45,41 @@ const and = (x: number, y: number) =>
 const nor = (x: number, y: number) =>
   `<path d="M${x} ${y - 16}h8q16 3 22 16q-6 13 -22 16h-8q8-16 0-32z" fill="#fffaf0"/><circle cx="${x + 34}" cy="${y}" r="3.5" fill="#fffaf0"/>`;
 
+const motor = (x: number, y: number, label = "Motor") =>
+  upright(
+    x,
+    y,
+    line("M0-25v11M0 14v11") +
+      '<circle r="14" fill="#fffaf0"/>' +
+      text(0, 4, "M"),
+    label,
+  );
+/** A diode whose stripe faces up, to the supply. */
+const guard = (x: number, y: number, label: string, side = 1) =>
+  upright(
+    x,
+    y,
+    `<g transform="rotate(180)">${arrow("#244443")}</g>`,
+    label,
+    side,
+  );
+/** 50 tall, with its base reaching 40 to one side. A PNP's emitter is at the top. */
+const transistor = (x: number, y: number, side = -1, pnp = false) => {
+  const bar = x + side * 24;
+  return (
+    line(
+      `M${x} ${y - 25}v9L${bar} ${y - 6}M${bar} ${y - 18}v36M${bar} ${y + 6}L${x} ${y + 16}v9M${bar} ${y}h${side * 16}`,
+    ) +
+    (pnp
+      ? `<path d="M${bar} ${y - 6}l${-side * 11} 1 ${side * 4} -9z" fill="#244443"/>`
+      : `<path d="M${x} ${y + 16}l${side * 11} -1 ${-side * 4} -9z" fill="#244443"/>`)
+  );
+};
+/** A resistor lying down, 50 wide from its left leg. */
+const flat = (x: number, y: number, label: string) =>
+  `<g transform="translate(${x + 25},${y}) rotate(-90)">${line("M0-25v6l-7 4 14 7-14 7 14 7-7 4v15")}</g>` +
+  text(x + 25, y - 13, label);
+
 type Drawing = [height: number, label: string, art: string];
 const drawings: Partial<Record<Kind, Drawing>> = {
   owl: [
@@ -224,7 +259,107 @@ const drawings: Partial<Record<Kind, Drawing>> = {
       dot(70, 26) +
       text(78, 12, "10 kΩ to 0 V", "start"),
   ],
+  dancer: [
+    188,
+    "The motor hangs from 5 volts to the transistor’s collector, with a diode beside it whose stripe faces 5 volts. The turn signal reaches the base through 1 kilohm.",
+    plus(150, 32) +
+      motor(150, 32, "") +
+      line("M150 32H200M150 82H200") +
+      guard(200, 32, "") +
+      dot(150, 32) +
+      dot(150, 82) +
+      text(214, 72, "?", "start") +
+      line("M150 82v4") +
+      transistor(150, 111) +
+      flat(60, 111, "1 kΩ") +
+      box(8, 97, 52, 28, "Turn") +
+      line("M150 136v10") +
+      gnd(150, 146),
+  ],
+  train: [
+    196,
+    "A 555 timer’s pin 3 reaches the transistor’s base through 1 kilohm. The transistor switches the motor, which has a diode beside it.",
+    plus(168, 32) +
+      motor(168, 32, "") +
+      line("M168 32H214M168 82H214") +
+      guard(214, 32, "") +
+      dot(168, 32) +
+      dot(168, 82) +
+      line("M168 82v4") +
+      transistor(168, 111) +
+      flat(78, 111, "1 kΩ") +
+      box(8, 90, 70, 42, "555") +
+      text(72, 104, "3", "end") +
+      text(8, 152, "R1 10 kΩ", "start") +
+      text(8, 168, "R2 ?", "start") +
+      text(8, 184, "C ?", "start") +
+      line("M168 136v10") +
+      gnd(168, 146),
+  ],
+  curtain: [
+    226,
+    "Four transistors around a motor. The top two go to 5 volts and the bottom two to 0 volts. Close reaches the bottom left base and Open the bottom right, each through a resistor. Each top base has a resistor to the opposite side of the motor.",
+    line("M44 32H200M44 172H200") +
+      plus(122, 32) +
+      line("M44 32v4M200 32v4M44 86v34M200 86v34M44 170v2M200 170v2") +
+      transistor(44, 61, 1, true) +
+      transistor(200, 61, -1, true) +
+      transistor(44, 145, 1) +
+      transistor(200, 145, -1) +
+      line("M44 103H108M136 103H200") +
+      '<circle cx="122" cy="103" r="14" fill="#fffaf0"/>' +
+      text(122, 107, "M") +
+      dot(44, 103) +
+      dot(200, 103) +
+      text(34, 107, "1", "end") +
+      text(210, 107, "2", "start") +
+      text(88, 65, "R→2", "start").replace("<text", '<text font-size="11"') +
+      text(156, 65, "1←R", "end").replace("<text", '<text font-size="11"') +
+      text(88, 142, "Close", "start").replace("<text", '<text font-size="11"') +
+      text(156, 157, "Open", "end").replace("<text", '<text font-size="11"') +
+      dot(122, 172) +
+      gnd(122, 172) +
+      text(122, 212, "A resistor on every base").replace(
+        "<text",
+        '<text font-size="11"',
+      ),
+  ],
 };
+/** Lesson 23's four switches. The path the current takes is drawn in orange. */
+export function bridge(shut: string[]) {
+  const on = (id: string) => shut.includes(id),
+    flow = (ids: string[], d: string) =>
+      `<path d="${d}" ${ids.every(on) ? 'stroke="#e0562b" stroke-width="4"' : ""}/>`;
+  const sw = (id: string, x: number, y: number, name: string) =>
+    `<circle cx="${x}" cy="${y}" r="3.5" fill="#244443"/><circle cx="${x}" cy="${y + 34}" r="3.5" fill="#244443"/>` +
+    `<path d="M${x} ${y + 34}L${on(id) ? x : x + (x < 122 ? -18 : 18)} ${on(id) ? y : y + 5}" stroke-width="4" stroke="${on(id) ? "#e0562b" : "#244443"}"/>` +
+    text(x + (x < 122 ? 12 : -12), y + 21, name, x < 122 ? "start" : "end");
+  const go = on("tl") && on("br") && !on("tr") && !on("bl"),
+    back = on("tr") && on("bl") && !on("tl") && !on("br");
+  return frame(
+    192,
+    `Four switches around a motor. ${shut.length ? "Closed: " + shut.map((id) => ({ tl: "top left", tr: "top right", bl: "bottom left", br: "bottom right" })[id]).join(", ") : "All open"}.`,
+    plus(122, 30) +
+      flow(["tl"], "M122 30H54V44") +
+      flow(["tr"], "M122 30H190V44") +
+      sw("tl", 54, 44, "TL") +
+      sw("tr", 190, 44, "TR") +
+      line("M54 78V112M190 78V112") +
+      flow(go || back ? [] : ["none"], "M54 95H108M136 95H190") +
+      '<circle cx="122" cy="95" r="14" fill="#fffaf0"/>' +
+      text(122, 99, "M") +
+      (go || back ? text(122, 74, go ? "opens →" : "← closes") : "") +
+      dot(54, 95) +
+      dot(190, 95) +
+      sw("bl", 54, 112, "BL") +
+      sw("br", 190, 112, "BR") +
+      flow(["bl"], "M54 146V166H122") +
+      flow(["br"], "M190 146V166H122") +
+      dot(122, 30) +
+      dot(122, 166) +
+      gnd(122, 166),
+  );
+}
 export const hasDiagram = (k: Kind) => !!drawings[k];
 export function diagram(k: Kind) {
   const [tall, label, art] = drawings[k]!;
@@ -287,7 +422,13 @@ export function pinout(parts: Fixture[]) {
   for (const f of parts) {
     if (f.kind === "transistor") {
       art +=
-        text(122, y + 8, "Transistor") +
+        text(
+          122,
+          y + 8,
+          parts.length > 2
+            ? `${{ t: "Top", b: "Bottom" }[f.id[0]]} ${f.id[1] === "l" ? "left" : "right"} · ${f.pnp ? "PNP" : "NPN"}`
+            : "Transistor",
+        ) +
         ["collector", "base", "emitter"]
           .map((n, i) => {
             const x = 50 + i * 72;

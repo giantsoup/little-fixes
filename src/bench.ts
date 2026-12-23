@@ -13,7 +13,22 @@ import type { Board } from "./game";
 
 /** Benches where something changes by itself once the power is on. */
 export const lively = (k: Kind) =>
-  ["alarm", "lighthouse", "jar", "doorbell", "jukebox", "watch"].includes(k);
+  [
+    "alarm",
+    "lighthouse",
+    "jar",
+    "doorbell",
+    "jukebox",
+    "watch",
+    "dancer",
+    "train",
+    "curtain",
+    "winch",
+  ].includes(k);
+
+/** Benches with a chart recorder beside them. */
+export const charted = (k: Kind) =>
+  k === "alarm" || k === "lighthouse" || k === "train";
 
 type Wiring = Pick<Board, "parts" | "out" | "knob">;
 /** The bench as it stands, with the probes joining in when the meter counts current. */
@@ -27,12 +42,57 @@ export function bench(
   const rig = rigFor(k, b);
   if (b.mode === "A" && b.red && b.black)
     rig.meter = { red: b.red, black: b.black };
-  return solve(drifted(parts, b.knob.drift), b.power, rig, memory, dt);
+  const r = solve(drifted(parts, b.knob.drift), b.power, rig, memory, dt);
+  if (memory && dt) coast(k, r, memory, dt);
+  if (r.trip) r.trip = mishap(k, b, r) || r.trip;
+  return r;
+}
+/** Says which mistake a trip came from, when the bench can tell. */
+function mishap(k: Kind, b: Board, r: Result) {
+  if (k === "curtain" && b.knob.open && b.knob.close)
+    return "Both sides switched on at once, so +5 V ran straight down to 0 V.";
+  const bypass = b.parts.some(
+    (p) =>
+      p.kind === "diode" &&
+      r.continuity(p.a, "motorA") &&
+      r.continuity(p.b, "motorK"),
+  );
+  return r.trip!.startsWith("Supply") && bypass
+    ? "The diode let current run straight past the motor. Turn it around."
+    : "";
+}
+
+// ---- things that turn ----
+
+/** What a motor's own current makes of each gadget: seconds to pick up speed, and turns or trips a second. */
+const motion: Partial<Record<Kind, [lag: number, rate: number]>> = {
+  dancer: [0.45, 0.55],
+  train: [0.3, 0.3],
+  curtain: [0.12, 0.5],
+  winch: [0.12, 0.5],
+};
+/** The current a motor takes with the whole supply across it, less what the transistor keeps. */
+export const fullMA = 48;
+const slides = (k: Kind) => k === "curtain" || k === "winch";
+/** Anything heavy keeps moving for a moment after its motor stops. */
+function coast(k: Kind, r: Result, m: Live, dt: number) {
+  const own = motion[k];
+  if (!own) return;
+  const [lag, rate] = own;
+  const push = (r.mA.motor ?? 0) / fullMA;
+  m.speed += (push - m.speed) * (1 - Math.exp(-dt / lag));
+  // It stops for good once nothing is pushing.
+  if (Math.abs(push) < 0.02 && Math.abs(m.speed) < 0.004) m.speed = 0;
+  m.at += m.speed * rate * dt;
+  // The curtain stops at either end. The other two go round and round.
+  m.at = slides(k) ? Math.max(0, Math.min(1, m.at)) : m.at % 1;
 }
 
 // ---- running a circuit without the player ----
 
 export const tick = 1 / 200;
+/** The train's pulses are too quick for the usual step. */
+export const pace = (k: Kind) => (k === "train" ? 1 / 1500 : tick);
 /** Runs a board for a while and reports each moment. Stops early when asked to. */
 export function rehearse(
   k: Kind,
@@ -40,12 +100,59 @@ export function rehearse(
   seconds: number,
   see: (r: Result, t: number, m: Live) => unknown,
   memory = live(),
+  step = pace(k),
 ) {
   const rig = rigFor(k, w),
     parts = drifted(w.parts, w.knob.drift);
-  for (let t = 0; t < seconds; t += tick)
-    if (see(solve(parts, true, rig, memory, tick), t, memory) === false) break;
+  for (let t = 0; t < seconds; t += step)
+    if (see(solve(parts, true, rig, memory, step), t, memory) === false) break;
   return memory;
+}
+/** One trip round the track: how often the motor is pulsed, and the speed that adds up to. */
+export function lap(w: Wiring) {
+  // Finer steps than the bench needs, so the share matches the arithmetic.
+  const step = 1 / 5000;
+  const rises: number[] = [];
+  let on: boolean | undefined,
+    fell = false,
+    trip = "",
+    now = 0,
+    sum = 0,
+    whole = 0;
+  rehearse(
+    "train",
+    { ...w, out: "", knob: {} },
+    3.5,
+    (r, t) => {
+      if (r.trip || r.undecided.length) {
+        trip =
+          r.trip ?? "One of the chip’s inputs isn’t connected to anything.";
+        return false;
+      }
+      const going = (r.mA["q-c"] ?? 0) > fullMA / 4;
+      // The first pulse is long, since the capacitor starts out empty.
+      fell ||= !going && on === true;
+      if (going && on === false && fell) {
+        // Count whole beats only, from the start of one pulse to the start of another.
+        if (!rises.length) sum = 0;
+        rises.push(t);
+        whole = sum;
+        if (rises.length > 1 && t > 0.3) return false;
+      }
+      on = going;
+      now = (r.mA.motor ?? 0) / fullMA;
+      sum += now * step;
+    },
+    live(),
+    step,
+  );
+  const beats = rises.length - 1,
+    span = beats > 0 ? rises.at(-1)! - rises[0] : 0;
+  return {
+    trip,
+    pulses: span ? beats / span : 0,
+    speed: 100 * (span ? whole / span : now),
+  };
 }
 /** On and off times once a blinker has settled. Null when it doesn't blink. */
 export function beat(
@@ -232,6 +339,49 @@ function judge(k: Kind, b: Board): string {
     }
     case "watch":
       return watchStrain(b);
+    case "dancer":
+      return twirl(b);
+    case "train": {
+      const { trip, pulses, speed } = lap(b);
+      return !trip && brisk(pulses) && steady(speed)
+        ? ""
+        : trip || "The train’s speed has changed. Run another lap.";
+    }
+    case "curtain": {
+      const go = (knob: Knobs) => {
+        const r = at(knob);
+        return r.trip || r.partly.length ? 0 : (r.mA.motor ?? 0);
+      };
+      return go({ open: 1 }) > 40 &&
+        go({ close: 1 }) < -40 &&
+        Math.abs(at().mA.motor ?? 0) < 0.01
+        ? ""
+        : "The curtain no longer opens, closes and stops.";
+    }
+  }
+  return "";
+}
+/** Three starts and three stops, with a look at every moment the transistor lets go. */
+function twirl(b: Board) {
+  const memory = live();
+  for (let i = 0; i < 6; i++) {
+    const turn = i % 2 ? 0 : 1;
+    let r!: Result,
+      kick = 0;
+    for (let j = 0; j < 12; j++) {
+      r = solve(
+        b.parts,
+        true,
+        rigFor("dancer", { out: "", knob: { turn } }),
+        memory,
+        tick,
+      );
+      if (r.trip) return r.trip;
+      kick = Math.max(kick, r.kick);
+    }
+    if (turn ? r.mA.motor < 45 || r.partly.length : Math.abs(r.mA.motor) > 1)
+      return "She should spin with the signal on and stop with it off.";
+    if (kick > 10) return "The kick is still too high for a tired transistor.";
   }
   return "";
 }
@@ -285,6 +435,8 @@ const row = (
 const range = (v: number) =>
   v > 5 ? "Too bright. Add resistance." : "Too dim. Use less resistance.";
 const twice = (v: number) => v >= 2;
+const brisk = (v: number) => v >= 20,
+  steady = within(55, 63);
 export const sheets: Partial<Record<Kind, Row[]>> = {
   owl: [
     row("amber", "Amber eye", "4–5", "mA", led, range),
@@ -461,6 +613,53 @@ export const sheets: Partial<Record<Kind, Row[]>> = {
       (v) => v === 1,
     ),
   ),
+  dancer: [
+    row(
+      "motor",
+      "Across the motor",
+      "4.5–5",
+      "V",
+      within(4.5, 5),
+      () => "The motor isn’t getting the whole supply.",
+    ),
+    row(
+      "kick",
+      "Highest at the collector",
+      "under 10",
+      "V",
+      (v) => v < 10,
+      () => "The kick still has nowhere to go.",
+    ),
+    row("turns", "Starts and stops", "3 times", "of 3", (v) => v >= 3),
+  ],
+  train: [
+    row("pulses", "Pulses", "20 or more", "a second", brisk, (v) =>
+      v
+        ? "She lurches. A smaller capacitor makes each beat shorter."
+        : "No pulses at all. What is holding the transistor’s base?",
+    ),
+    row("speed", "Speed", "55–63", "%", steady, (v) =>
+      v > 63
+        ? "Too fast. The motor is on for too much of each beat."
+        : "Too slow. The motor is off for too much of each beat.",
+    ),
+  ],
+  curtain: [
+    row(
+      "opening",
+      "Opening",
+      "4 to 5",
+      "V",
+      within(4, 5),
+      () => "The motor needs most of the supply.",
+    ),
+    row("closing", "Closing", "−4 to −5", "V", within(-5, -4), (v) =>
+      v > 0
+        ? "Still the same way round."
+        : "The motor needs most of the supply.",
+    ),
+    row("rest", "Both let go", "0", "mA", (v) => Math.abs(v) < 0.01),
+  ],
 };
 /** The order a visitor and the owner press the doorbell's buttons. */
 const visit: [Knobs, boolean][] = [
@@ -582,12 +781,47 @@ export function observe(k: Kind, b: Board, r: Result): string[] {
       } else put("step" + (next + 1), 1);
       break;
     }
+    case "dancer": {
+      const going = (r.mA.motor ?? 0) > fullMA / 2;
+      if (knob.turn) {
+        put("motor", across(b, r, "motorA", "motorK"));
+        if (going) s.went = 1;
+      } else if (s.went) {
+        s.went = 0;
+        put("kick", r.kick);
+        put("turns", Math.min(3, (s.turns ?? 0) + 1));
+      }
+      break;
+    }
+    case "curtain": {
+      // The sign is the lesson here, so the sheet waits for red on Motor 1.
+      const v =
+        b.mode === "V" &&
+        b.red &&
+        b.black &&
+        r.continuity(b.red, "motorL") &&
+        r.continuity(b.black, "motorR")
+          ? r.voltage(b.red, b.black)
+          : null;
+      if (knob.open && !knob.close) put("opening", v);
+      if (knob.close && !knob.open) put("closing", v);
+      if (!knob.open && !knob.close && s.opening && s.closing)
+        put("rest", r.mA.motor ?? 0);
+      break;
+    }
   }
   return news;
 }
 function lampByVolts(b: Board, r: Result) {
   const v = across(b, r, "lampA", "lampK");
   return v && (r.mA.lamp ?? 0) > 0.01 ? r.mA.lamp : null;
+}
+/** What a trip teaches, for the jobs that ask about one. */
+export function tripped(k: Kind, b: Board) {
+  if (k === "dancer" && !b.knob.turn) b.sheet = { died: 1 };
+  if (k !== "curtain" || !b.knob.open || !b.knob.close) return;
+  b.sheet.both = 1;
+  b.knob = {};
 }
 /** Checks one line of the cookie jar's truth table. */
 export function checkKeys(b: Board, r: Result) {
@@ -625,8 +859,14 @@ export const proven = (k: Kind, b: Board) =>
   !works(k, b);
 
 /** How brightly each of a gadget's lights should shine. 1 is as designed. */
-export function glowOf(k: Kind, b: Board, r: Result): number[] {
+export function glowOf(k: Kind, b: Board, r: Result, m = live()): number[] {
   switch (k) {
+    case "dancer":
+    case "train":
+      return [Math.min(1, Math.abs(m.speed) * 1.3)];
+    case "curtain":
+    case "winch":
+      return [m.at];
     case "pair":
     case "owl":
       return [(r.mA.amber ?? 0) / 4.4, (r.mA.blue ?? 0) / 4.3];
@@ -651,9 +891,40 @@ export function glowOf(k: Kind, b: Board, r: Result): number[] {
   return [r.ledMA / 4];
 }
 /** The line beneath the board that says what the gadget is doing. */
-export function status(k: Kind, b: Board, r: Result): string {
+export function status(k: Kind, b: Board, r: Result, m = live()): string {
   const mA = (v = 0) => v.toFixed(2) + " mA";
   switch (k) {
+    case "dancer":
+      return (
+        (b.knob.turn && (r.mA.motor ?? 0) > 1
+          ? "She’s spinning."
+          : m.speed > 0.05
+            ? "She’s slowing down."
+            : "She’s standing still.") +
+        ` Motor · ${mA(r.mA.motor)}${r.partly.length ? " · half on" : ""}`
+      );
+    case "train":
+      return `Speed · ${Math.round(m.speed * 100)}%${unsure(r)}`;
+    case "curtain":
+    case "winch": {
+      const i = r.mA.motor ?? 0,
+        half = r.partly.length ? " A transistor is only half on." : "";
+      return (
+        (Math.abs(i) > 1
+          ? i > 0
+            ? m.at < 1
+              ? "The curtain is opening."
+              : "The curtain is open. The motor’s clutch is slipping."
+            : m.at > 0
+              ? "The curtain is closing."
+              : "The curtain is closed. The motor’s clutch is slipping."
+          : m.at === 1
+            ? "The curtain is open."
+            : m.at
+              ? "The curtain has stopped part way."
+              : "The curtain is closed.") + half
+      );
+    }
     case "pair":
     case "owl":
       return `Amber · ${b.out === "amber" ? "unplugged" : mA(r.mA.amber)}　Blue · ${b.out === "blue" ? "unplugged" : mA(r.mA.blue)}`;

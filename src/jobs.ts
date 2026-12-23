@@ -18,6 +18,9 @@ export const projects = [
   "doorbell",
   "jukebox",
   "watch",
+  "dancer",
+  "train",
+  "curtain",
 ] as const;
 export type Project = (typeof projects)[number];
 export const isProject = (k: string): k is Project =>
@@ -38,6 +41,9 @@ export const names: Record<Project, string> = {
   doorbell: "the doorbell",
   jukebox: "the jukebox",
   watch: "the night watch",
+  dancer: "the dancer",
+  train: "the train",
+  curtain: "the curtain",
 };
 /** The lesson that unlocks a project. The robot and radio are open from the start. */
 export const lessonFor = (k: Project) =>
@@ -51,6 +57,7 @@ export const chapters: { name: string; items: Project[] }[] = [
   { name: "Expect the worst", items: ["torch", "badge", "moth", "clock"] },
   { name: "Time and logic", items: ["alarm", "lighthouse", "jar", "doorbell"] },
   { name: "On your own", items: ["jukebox", "watch"] },
+  { name: "Things that move", items: ["dancer", "train", "curtain"] },
 ];
 export const chapterOf = (k: string) =>
   Math.max(
@@ -77,6 +84,10 @@ export const bins: Record<Kind, string[]> = {
   doorbell: ["wire", "680", "10000"],
   jukebox: ["wire", "680", "10000", "68000", "c10"],
   watch: ["wire", "1000", "10000", "22000", "100000"],
+  dancer: ["wire", "1000", "10000", "diode"],
+  train: ["wire", "1000", "10000", "22000", "68000", "c1", "c10", "diode"],
+  curtain: ["wire", "1000", "2200", "10000"],
+  winch: ["wire"],
 };
 /** Turns a bin's name into the part it holds. */
 export const fromBin = (tool: string) =>
@@ -127,14 +138,29 @@ export const diode = (id: string, a: string, b: string): Part => ({
   bend: 0,
 });
 
-/** Projects from the lighthouse on use a board with a power rail along each long edge. */
+/** Bigger circuits use a board with a power rail along each long edge. */
 export const railed = (k: Kind) =>
-  ["lighthouse", "jar", "doorbell", "jukebox", "watch"].includes(k);
+  [
+    "lighthouse",
+    "jar",
+    "doorbell",
+    "jukebox",
+    "watch",
+    "train",
+    "curtain",
+    "winch",
+  ].includes(k);
 
 /** A chip or transistor already seated in the board. */
 export type Fixture =
   | { kind: "chip"; id: string; label: string; at: number; pins: 8 | 14 }
-  | { kind: "transistor"; id: string; holes: [string, string, string] };
+  /** Its holes run collector, base, emitter. A PNP switches the +5 V side. */
+  | {
+      kind: "transistor";
+      id: string;
+      holes: [string, string, string];
+      pnp?: boolean;
+    };
 /** Pins run left to right along row F, then right to left along row E. */
 export const pin = (f: Fixture, n: number) =>
   f.kind === "chip"
@@ -165,6 +191,18 @@ export const fixtures: Partial<Record<Kind, Fixture[]>> = {
     chip("beat", "555", 9, 8),
     { kind: "transistor", id: "q", holes: ["C14", "C15", "C16"] },
   ],
+  dancer: [{ kind: "transistor", id: "q", holes: ["C9", "C10", "C11"] }],
+  train: [
+    chip("beat", "555", 4, 8),
+    { kind: "transistor", id: "q", holes: ["C13", "C14", "C15"] },
+  ],
+  // One transistor in each corner, with the emitters on the outside.
+  curtain: [
+    { kind: "transistor", id: "tl", holes: ["C5", "C4", "C3"], pnp: true },
+    { kind: "transistor", id: "tr", holes: ["C13", "C14", "C15"], pnp: true },
+    { kind: "transistor", id: "bl", holes: ["H5", "H4", "H3"] },
+    { kind: "transistor", id: "br", holes: ["H13", "H14", "H15"] },
+  ],
 };
 /** Holes the seated parts already fill. */
 export const seated = (k: Kind) =>
@@ -178,7 +216,9 @@ export const seated = (k: Kind) =>
 function wake(f: Fixture): Device[] {
   const p = (n: number) => pin(f, n);
   if (f.kind === "transistor")
-    return [{ kind: "npn", id: f.id, c: p(1), b: p(2), e: p(3) }];
+    return [
+      { kind: f.pnp ? "pnp" : "npn", id: f.id, c: p(1), b: p(2), e: p(3) },
+    ];
   if (f.label === "555")
     return [
       {
@@ -217,6 +257,8 @@ function wake(f: Fixture): Device[] {
 /** The light sensor's resistance with the blind open, half shut and shut. */
 export const lightOhms = [1000, 5000, 100000];
 export const lampOhms = 120;
+/** Every motor in the shop has the same winding. */
+export const motorOhms = 100;
 export type Knobs = Record<string, number>;
 type Setup = { out: string; knob: Knobs };
 
@@ -245,6 +287,23 @@ export function rigFor(k: Kind, { out, knob }: Setup): Rig {
   });
   const press = (id: string): Device[] =>
     knob[id] ? [load("press-" + id, "+", id, 1)] : [];
+  const signal = (id: string, on: number): Device => ({
+    kind: "source",
+    id,
+    a: id,
+    volts: on ? 5 : 0,
+    max: 20,
+  });
+  const motor: Device = {
+    kind: "coil",
+    id: "motor",
+    a: "motorA",
+    b: "motorK",
+    ohms: motorOhms,
+    henries: 0.1,
+  };
+  // This one carries its own diodes, so it never kicks.
+  const winch = load("motor", "motorL", "motorR", motorOhms);
   const plain = [led("led", "anode", "cathode", 2)];
   const own: Device[] = {
     practice: () => plain,
@@ -261,27 +320,10 @@ export function rigFor(k: Kind, { out, knob }: Setup): Rig {
       load("sensor", "sensorA", "sensorK", lightOhms[knob.light ?? 0]),
     ],
     clock: () => [
-      {
-        kind: "source" as const,
-        id: "signal",
-        a: "signal",
-        volts: knob.signal ? 5 : 0,
-        max: 20,
-      },
+      signal("signal", knob.signal),
       load("lamp", "lampA", "lampK", lampOhms),
     ],
-    alarm: () =>
-      knob.start
-        ? [
-            {
-              kind: "source" as const,
-              id: "start",
-              a: "start",
-              volts: 5,
-              max: 20,
-            },
-          ]
-        : [],
+    alarm: () => (knob.start ? [signal("start", 1)] : []),
     jar: () => [
       ...press("keyA"),
       ...press("keyB"),
@@ -298,6 +340,10 @@ export function rigFor(k: Kind, { out, knob }: Setup): Rig {
       ...press("set"),
       load("lamp", "+", "lampK", lampOhms),
     ],
+    dancer: () => [signal("turn", knob.turn), motor],
+    train: () => [motor],
+    curtain: () => [...press("close"), ...press("open"), winch],
+    winch: () => [winch],
   }[k]();
   function eyes() {
     return [
@@ -468,7 +514,51 @@ export const arrives: Partial<Record<Kind, (faults: number[]) => Part[]>> = {
     edge("t2", "G10", "C11"),
     cap("c1", "I10", "Q11", 10),
   ],
+  dancer: () => [
+    edge("s", "+", "A2"),
+    edge("t", "turn", "A5"),
+    edge("ma", "motorA", "B2"),
+    edge("mk", "motorK", "A9"),
+    edge("r", "D5", "D10", 1000),
+    edge("e", "D11", "D16"),
+    edge("g", "-", "A16"),
+  ],
+  train: () => throttle(10000, 68000, 10),
+  curtain: () => [
+    edge("s", "+", "P2"),
+    edge("g", "-", "Q17"),
+    edge("vl", "P3", "A3"),
+    edge("vr", "P15", "A15"),
+    edge("ml", "motorL", "A5"),
+    edge("mr", "motorR", "A13"),
+    edge("jl", "E5", "F5"),
+    edge("jr", "E13", "F13"),
+    edge("o", "open", "F10"),
+    edge("ro", "G10", "G14", 1000),
+    edge("xl", "B4", "B13", 1000),
+    edge("gr", "J15", "Q15"),
+    edge("c", "close", "F8"),
+  ],
 };
+/** The train's 555 and its transistor, whose base is held at +5 V until somebody moves it. */
+export const throttle = (r1: number, r2: number, uf: number) => [
+  edge("s", "+", "P1"),
+  edge("g", "-", "Q16"),
+  edge("v", "P4", "A4"),
+  edge("g1", "J4", "Q4"),
+  edge("re", "G7", "D4"),
+  edge("r1", "P2", "B5", r1),
+  edge("r2", "A5", "A9", r2),
+  edge("t1", "B9", "B6"),
+  edge("t2", "G5", "C6"),
+  cap("c1", "I5", "Q6", uf),
+  edge("th", "A10", "P10"),
+  edge("rb", "D10", "D14", 1000),
+  edge("ma", "motorA", "P12"),
+  edge("mk", "motorK", "A13"),
+  diode("d", "B13", "P16"),
+  edge("e", "E15", "Q15"),
+];
 /** The lighthouse's timing block, in good order, for the lesson before it. */
 export const ticking = (powered: boolean) => [
   edge("s", "+", "P2"),

@@ -72,7 +72,7 @@ def ticket(name, q=45, size=2 / 3):
 # Atlas sizes for the gadgets in cast.py: color, then the finer data maps. Quality drops until the maps fit.
 CAST = {
     n: (768, 384)
-    for n in "owl lantern music torch badge moth clock alarm lighthouse jar doorbell jukebox watch".split()
+    for n in "owl lantern music torch badge moth clock alarm lighthouse jar doorbell jukebox watch dancer train curtain".split()
 }
 BUDGET = 110_000
 

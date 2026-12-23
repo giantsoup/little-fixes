@@ -1,7 +1,6 @@
 import type { Kind } from "./cast";
-import type { Result } from "./circuit";
 import type { Board, State } from "./game";
-import { filled, proven, sheets, spec, status, works } from "./bench";
+import { charted, filled, proven, sheets, spec, works } from "./bench";
 import { diagram, hasDiagram, pinout } from "./diagrams";
 import { fixtures, jukeFaults, projects, type Project } from "./jobs";
 import { btn, escape, feedback, ib, knobs, predictionFeedback } from "./ui";
@@ -249,6 +248,65 @@ export const pages: Partial<Record<Kind, Page>> = {
       "22 kΩ P5 to A8, Sensor to B8, C8 to G1, Set to G2, 10 kΩ J2 to Q5, G3 to G4, H11 to H5, 1 kΩ I6 to I13, H13 to D15, D16 to Q14, Lamp − to A14.",
     ],
   },
+  dancer: {
+    title: "The music-box dancer",
+    quote:
+      "She spun once, beautifully. Then her transistor died. So did the next two.",
+    brief:
+      "The Turn signal starts and stops her. Keep the kick at the transistor’s collector under 10 V, and prove it with three starts and stops.",
+    predict: {
+      ask: "Turn goes off. What will the current in the motor’s coil try to do?",
+      options: ["Stop at once", "Keep going"],
+      answer: "Keep going",
+      known: (b) => seen("died")(b) || seen("kick")(b),
+      why: "A coil pushes back against any sudden change. With nowhere to go, its push climbs past 40 V.",
+    },
+    how: "Turn her on and put the probes on Motor + and Motor −. Then turn her off. The sheet catches the highest voltage by itself.",
+    hints: [
+      "It only goes wrong as she stops. Where can the motor’s current go once the transistor has let go?",
+      "Give it a loop of its own. A diode across the motor does that, and stays out of the way while she spins. Which end should face +5 V?",
+      "Fit a diode from E9 to E2, with its stripe at E2. Then turn her on and off three times.",
+    ],
+  },
+  train: {
+    title: "The train with one speed",
+    quote: "It’s either parked or it’s in the soup. Can’t it just… trundle?",
+    brief:
+      "Run at 55–63% of full speed, with at least 20 pulses a second so it doesn’t lurch. The 555 is already ticking.",
+    predict: {
+      ask: "Fit a capacitor a tenth the size. What happens to the average speed?",
+      options: ["It rises", "It falls", "It stays the same"],
+      answer: "It stays the same",
+      known: (b) => (b.sheet.pulses ?? 0) > 5,
+      why: "Each pulse gets shorter, and so does each gap. The share of time spent on hasn’t changed.",
+    },
+    how: "Switch on, watch the chart, then run a lap to fill in the sheet.",
+    hints: [
+      "Follow the transistor’s base back through its resistor and the blue jumper. What is it listening to?",
+      "One beat takes 0.693 × (R1 + 2 × R2) × C, and the motor is on for (R1 + R2) ÷ (R1 + 2 × R2) of it. R1 is 10 kΩ. Work out the share for each R2 in the bins.",
+      "Move the jumper’s end from P10 to H6, which is pin 3. Swap 68 kΩ from A5 to A9 for 22 kΩ. Swap 10 µF for 1 µF. That’s about 59%, 27 times a second.",
+    ],
+  },
+  curtain: {
+    title: "The curtain that only opens",
+    quote:
+      "Lovely for the first act. After that we have to send someone up a ladder.",
+    brief:
+      "Open already works. Make Close send the current through the motor the other way, with 4–5 V across it both times. Never hold both.",
+    predict: {
+      ask: "What would happen if you held Open and Close together?",
+      options: ["The curtain stays still", "The supply trips"],
+      answer: "The supply trips",
+      known: seen("both"),
+      why: "All four transistors switch on, and each side becomes a path straight from +5 V to 0 V.",
+    },
+    how: "Put red on Motor 1 and black on Motor 2, and leave them there. Hold Open, let go, then hold Close.",
+    hints: [
+      "The board is nearly a mirror image. Compare the half that works with the half that doesn’t, one connection at a time.",
+      "Three things on the right have no twin on the left: the resistor from Open to its transistor, that transistor’s path to 0 V, and the long resistor that wakes the top transistor on the other side.",
+      "Fit 1 kΩ from G8 to G4, a jumper from J3 to Q3, and 1 kΩ from D5 to D14.",
+    ],
+  },
 };
 export const titleOf = (k: Project) =>
   k === "robot"
@@ -414,6 +472,20 @@ function controls(k: Kind, b: Board, twenty: number[]) {
           : "") +
         btn("play", "Test the jukebox", "soft wide")
       );
+    case "dancer":
+      return knobs(
+        b,
+        "Turn",
+        [
+          [0, "Off"],
+          [1, "On"],
+        ],
+        "turn",
+      );
+    case "train":
+      return btn("lap", "Run a lap", "soft wide");
+    case "curtain":
+      return hold("Open", "open") + hold("Close", "close");
     case "watch":
       return (
         blind +
@@ -440,21 +512,20 @@ function sheet(k: Kind, b: Board, news: string[]) {
     const v = b.sheet[key],
       known = v !== undefined;
     if (known && !ok(v) && miss) comment ||= miss(v);
+    const [, times] = /^of (\d+)$/.exec(unit) ?? [];
+    const withUnit = (v = "") => v + (unit === "%" ? "" : " ") + unit;
     const digits =
       key === "period"
         ? 2
-        : unit === "s"
+        : unit === "s" || unit === "a second"
           ? 1
-          : unit === "of 2" || unit === "of 20"
+          : times || unit === "%"
             ? 0
             : 2;
-    const value = !unit ? "" : `${v?.toFixed(digits)} ${unit}`;
+    const value = !unit ? "" : withUnit(v?.toFixed(digits).replace("-", "−"));
     const wants =
-      goal &&
-      (unit.startsWith("of")
-        ? goal
-        : `${goal} ${goal === "measure it" ? "" : unit}`);
-    return `<tr class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${!known ? "" : unit === "of 2" && v === 1 ? '<i class="mark half" title="One more to go">✓</i>' : tick(ok(v))}</td></tr>`;
+      goal && (times ? goal : goal === "measure it" ? goal : withUnit(goal));
+    return `<tr class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${!known ? "" : v && Number(times) < 4 && v < Number(times) ? '<i class="mark half" title="More to go">✓</i>' : tick(ok(v))}</td></tr>`;
   }).join("");
   const { total, lamp, other } = b.sheet;
   if (k === "lantern" && total > 5 && lamp)
@@ -482,6 +553,12 @@ function payoff(k: Kind, b: Board) {
       : "Both faults found and fixed.";
   if (k === "watch")
     return "It passed your tests and the hidden ones, with parts 5% off in either direction.";
+  if (k === "dancer")
+    return "The kick stops at 5.70 V now. That’s the supply, plus the diode’s 0.7 V.";
+  if (k === "train")
+    return "The transistor is fully on or fully off, so almost nothing is wasted as heat.";
+  if (k === "curtain")
+    return "Four transistors and two buttons, and nobody needs the ladder.";
   return "Every line on the sheet passes.";
 }
 
@@ -493,13 +570,15 @@ export type Extras = {
   held: boolean;
   /** Sheet lines that have just been filled in. */
   news: string[];
+  /** The bench's status line, which knows what's still moving. */
+  line: string;
 };
-export function ticket(s: State, b: Board, r: Result, x: Extras) {
+export function ticket(s: State, b: Board, x: Extras) {
   const lab = s.job.endsWith("Lab"),
     k = s.job.replace("Lab", "") as Project,
     page = pages[k]!,
     { predict } = page,
-    chart = k === "alarm" || k === "lighthouse",
+    chart = charted(k),
     number = String(projects.indexOf(k) + 1).padStart(2, "0");
   const repaired = !lab && proven(k, b);
   let html = `<div class="topline"><span class="eyebrow tag">${lab ? "Free play" : "Job " + number}</span>${ib("collapse", "Collapse notebook", "PanelLeftClose")}</div><h2>${page.title}</h2>`;
@@ -556,7 +635,7 @@ export function ticket(s: State, b: Board, r: Result, x: Extras) {
         "legs",
         x.legs
           ? "Hide the legs"
-          : k === "clock"
+          : fixtures[k]!.every((f) => f.kind === "transistor")
             ? "Which leg is which?"
             : "Chip legs",
         "soft wide",
@@ -569,7 +648,7 @@ export function ticket(s: State, b: Board, r: Result, x: Extras) {
   if (lab)
     return (
       html +
-      `<p>${escape(status(k, b, r))}</p>` +
+      `<p id="doing">${escape(x.line)}</p>` +
       (k === "jukebox" ? btn("again", "Haunt it again", "orange wide") : "") +
       btn("reset", "Reset copy", "soft wide", "RotateCcw") +
       btn("back", "Workshop", "under wide")

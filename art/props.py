@@ -495,8 +495,11 @@ def preview(names):
     render(OUT / "props.png", int(h * (cols * 6.6) / (rows * 7.8)), h, 64)
 
 
-def bake_atlas(atlas, size, objs, unwrap=None):
-    """Unwrap the objects into one atlas and bake their materials to art/out/<atlas>-*.png."""
+def bake_atlas(atlas, size, objs, unwrap=None, apart=False):
+    """Unwrap the objects into one atlas and bake their materials to art/out/<atlas>-*.png.
+
+    With `apart`, no object shades another: pieces that move would leave their shade behind.
+    """
     scene.render.bake.margin = 6
     scene.render.bake.use_clear = False
     for o in bpy.data.objects:
@@ -547,8 +550,11 @@ def bake_atlas(atlas, size, objs, unwrap=None):
         for o in objs:
             for x in bpy.data.objects:
                 x.select_set(x == o)
+                x.hide_render = apart and x != o
             bpy.context.view_layer.objects.active = o
             bpy.ops.object.bake(type=kind)
+        for x in bpy.data.objects:
+            x.hide_render = False
         for t, p, out, extra in undo:
             t.links.new(p.outputs[0], out.inputs[0])
             for n in extra:

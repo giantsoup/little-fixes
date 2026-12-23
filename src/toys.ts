@@ -72,11 +72,17 @@ const rod = (path: V2[], r: number, n = 8) =>
 /**
  * Turns a profile of [radius, height] points, given from the bottom up. It
  * stands upright, a little flattened and with only its front half, and `lean`
- * tips the top towards the player. With `face` it points at the player instead.
+ * tips the top towards the player. With `face` it points at the player instead,
+ * and with `whole` it's complete all the way round, for a piece that turns.
  */
-function spin(profile: number[][], lean = 0, face = false): Shape {
+function spin(
+  profile: number[][],
+  lean = 0,
+  face = false,
+  whole = false,
+): Shape {
   const out: Shape = [],
-    n = face ? 32 : 18;
+    n = face || whole ? 32 : 18;
   const edges = profile.slice(1).map(([r, y], i) => {
     const a = y - profile[i][1],
       b = profile[i][0] - r,
@@ -96,13 +102,20 @@ function spin(profile: number[][], lean = 0, face = false): Shape {
       u /= l;
       v /= l;
     }
-    const a = (turn / n) * PI * (face ? 2 : 1),
+    const a = (turn / n) * PI * (face || whole ? 2 : 1),
       c = cos(a),
       s = sin(a);
     out.push(
       ...(face
         ? [r * c, r * s, y, u * c, u * s, v]
-        : [-r * c, y - lean * r * s, r * s * 0.4, -u * c, v, u * s]),
+        : [
+            -r * c,
+            y - lean * r * s,
+            r * s * (whole ? 1 : 0.4),
+            -u * c,
+            v,
+            u * s,
+          ]),
     );
   };
   for (let i = 0; i < edges.length; i++)
@@ -163,8 +176,12 @@ const diamond = (w: number, h: number): V2[] => [
 const button = (r: number, h: number) => spin(arc(r, h, 0, PI / 2, 6), 0, true);
 const ball = (r: number, tall = r) => spin(arc(r, tall, -PI / 2, PI / 2, 9));
 
+const whole = (profile: number[][]) => spin(profile, 0, false, true);
+/** A bar through any three-dimensional path. */
+const limb = (path: V3[], r: number) => tube(path, r, 10);
+
 export const toys: Record<
-  Exclude<Kind, "practice" | "robot" | "radio">,
+  Exclude<Kind, "practice" | "robot" | "radio" | "winch">,
   (k: Kit) => void
 > = {
   pair({ holder }) {
@@ -1127,5 +1144,477 @@ export const toys: Record<
       0,
       10,
     );
+  },
+
+  dancer({ add, box, disc, move, light, dome }) {
+    const rose = 0xf0889c,
+      blush = 0xffd0cc,
+      skin = 0xf0b98d;
+    // The lid stands open behind her, lined with a mirror.
+    add(
+      slab(
+        [
+          [-33, -14],
+          [33, -14],
+          [33, 14],
+          [22, 30],
+          [0, 36],
+          [-22, 30],
+          [-33, 14],
+        ],
+        6,
+        1.5,
+      ),
+      walnut,
+      0,
+      0,
+      -26,
+    );
+    add(
+      slab(
+        [
+          [-28, -14],
+          [28, -14],
+          [28, 12],
+          [19, 26],
+          [0, 31],
+          [-19, 26],
+          [-28, 12],
+        ],
+        2,
+        0.8,
+      ),
+      0x9fc6cc,
+      0,
+      0,
+      -22,
+    );
+    for (const [x, tall] of [
+      [-17, 25],
+      [-11, 33],
+    ])
+      add(
+        slab(
+          [
+            [x, -8],
+            [x + 3, -8],
+            [x + 9, tall - 10],
+            [x + 6, tall - 10],
+          ],
+          0.6,
+          0.1,
+        ),
+        0xc4e0e0,
+        0,
+        0,
+        -20.6,
+      );
+    for (const s of sides) {
+      add(
+        rod(
+          [
+            [s * 30, -12],
+            [s * 30, 4],
+          ],
+          1.1,
+        ),
+        gold,
+        0,
+        0,
+        -18,
+      );
+      disc(gold, s * 30, 5, -17, 2, 2);
+    }
+    box(bark, 0, -36, 6, 72, 5, 36, 2);
+    box(walnut, 0, -25, 6, 68, 21, 34, 2);
+    box(gold, 0, -15.4, 6, 71, 2.6, 36, 1);
+    add(slab(arc(29, 4.4), 1.4, 0.5), 0x7a3348, 0, -13.4, 14);
+    box(gold, 0, -25, 23, 50, 14, 1, 0.5);
+    box(0x7f452b, 0, -25, 23.6, 48, 12, 1, 0.5);
+    for (const s of sides) {
+      add(slab(diamond(6, 3), 1.4, 0.6, 0.8), gold, s * 15, -25, 24.6);
+      disc(gold, s * 30, -25, 23, 2, 1.4);
+    }
+    // A lamp under the lip lights her feet.
+    disc(ink, 0, -25, 24, 6.4, 2);
+    light("warm", dome(0, -25, 25, 4.8), [0, -25, 25, 14], [0, -8, 25, 24]);
+    move(
+      [0, -13, 14],
+      0.14,
+      (t) => ({ angle: t * 2 * PI, wide: 1 }),
+      () => {
+        add(
+          whole([
+            [0, 0],
+            [8, 0],
+            [8, 1.6],
+            [0, 1.8],
+          ]),
+          gold,
+        );
+        // One toe on the floor, the other tucked to her knee.
+        add(
+          limb(
+            [
+              [0, 1, 0],
+              [0.2, 9, 0],
+              [0, 18, 0],
+            ],
+            1.3,
+          ),
+          blush,
+        );
+        add(
+          limb(
+            [
+              [0, 17, 1],
+              [7.5, 12.5, 2.4],
+              [1.6, 9.5, 1.4],
+            ],
+            1.25,
+          ),
+          blush,
+        );
+        add(
+          whole([
+            [0, 15],
+            [13.4, 17],
+            [13.8, 18],
+            [8, 19.6],
+            [3, 21.4],
+            [0, 21.6],
+          ]),
+          rose,
+        );
+        add(
+          whole([
+            [0, 17.6],
+            [10.6, 19.4],
+            [6, 21],
+            [2.6, 22.4],
+            [0, 22.6],
+          ]),
+          0xffb3bc,
+        );
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * 2 * PI;
+          add(
+            ball(0.95),
+            i % 2 ? gold : cream,
+            13.4 * cos(a),
+            17.6,
+            13.4 * sin(a),
+          );
+        }
+        add(
+          whole([
+            [2.4, 20],
+            [2.3, 23],
+            [3.3, 27.4],
+            [2.2, 29.4],
+            [0, 30],
+          ]),
+          rose,
+        );
+        add(
+          limb(
+            [
+              [0, 29, 0],
+              [0, 31, 0],
+              [0, 32, 0],
+            ],
+            1.05,
+          ),
+          skin,
+        );
+        add(whole(arc(3.5, 3.9, -PI / 2, PI / 2, 9)), skin, 0, 35, 0);
+        add(whole(arc(3.7, 3.4, -0.1, PI / 2, 7)), bark, 0, 35.4, -0.5);
+        add(whole(arc(2, 2, -PI / 2, PI / 2, 7)), bark, 0, 40, -0.8);
+        for (const s of sides) {
+          disc(ink, s * 1.3, 35, 3.3, 0.42, 0.6);
+          add(
+            limb(
+              [
+                [s * 2.6, 28, 0],
+                [s * 8.6, 33, 1],
+                [s * 7.6, 39, 1.6],
+                [s * 2.4, 43.4, 2],
+              ],
+              0.95,
+            ),
+            skin,
+          );
+        }
+      },
+    );
+  },
+
+  train({ add, box, disc, move, bulb }) {
+    const tilt = 0.52,
+      ring = 38,
+      still = () => ({ angle: 0, wide: 1 }),
+      loop = (r: number, y: number): V3[] =>
+        arc(r, r, 0, 2 * PI, 48).map(([x, z]) => [x, y, z]);
+    // The signal shows green while she's running.
+    box(metal, 41, 8, -30, 2.6, 34, 3, 1);
+    box(ink, 41, 24, -28, 10, 13, 5, 2.4);
+    bulb("green", 41, 24, -26, 3.8);
+    move([0, -7, 0], tilt, still, () => {
+      add(
+        whole([
+          [0, -7],
+          [47, -7],
+          [48, -5],
+          [48, -2],
+          [46, 0],
+          [0, 0],
+        ]),
+        walnut,
+      );
+      add(
+        whole([
+          [0, 0.1],
+          [44.6, 0.1],
+          [44, 0.9],
+          [0, 0.9],
+        ]),
+        0x5f9c6a,
+      );
+      for (let i = 0; i < 30; i++) {
+        const a = (i / 30) * 2 * PI,
+          [x, z] = [cos(a), sin(a)];
+        add(
+          limb(
+            [ring - 4.6, ring, ring + 4.6].map((r): V3 => [r * x, 1.2, r * z]),
+            0.9,
+          ),
+          bark,
+        );
+      }
+      for (const r of [ring - 2.7, ring + 2.7])
+        add(tube(loop(r, 2.4), 0.55, 6), silver);
+      // Table service: a bowl of soup, dead center.
+      add(
+        whole([
+          [0, 0.9],
+          [27, 1],
+          [28.4, 2.6],
+          [27.4, 3],
+          [0, 2],
+        ]),
+        cream,
+      );
+      add(
+        whole([
+          [0, 2],
+          [9, 2],
+          [17, 6],
+          [20.4, 12],
+          [19.4, 12.6],
+          [17, 10.6],
+          [0, 10.4],
+        ]),
+        teal,
+      );
+      add(
+        whole([
+          [0, 10.6],
+          [17.6, 10.8],
+          [17, 11.4],
+          [0, 11.4],
+        ]),
+        0xe08a3c,
+      );
+      for (const [x, z, c] of [
+        [-7, 3, 0xf5c75c],
+        [5, 7, 0x8fc46b],
+        [8, -3, 0xf5c75c],
+        [-3, -6, 0x8fc46b],
+        [0, 1, 0xd9562f],
+      ])
+        add(whole(arc(2.4, 1.2, -PI / 2, PI / 2, 5)), c, x, 11.6, z);
+    });
+    const car = (behind: number, make: () => void) =>
+      move(
+        [0, -7, 0],
+        tilt,
+        (t) => ({ angle: t * 2 * PI - behind, wide: 1 }),
+        make,
+      );
+    const wheels = (xs: number[], r: number) => {
+      for (const x of xs)
+        for (const s of sides) {
+          disc(ink, x, 2.6 + r, ring + s * 3.4, r, 1.4);
+          disc(gold, x, 2.6 + r, ring + s * 3.4 + s * 0.6, r * 0.45, 0.8);
+        }
+    };
+    car(0, () => {
+      box(ink, 0, 6, ring, 21, 2.6, 6.4, 0.8);
+      wheels([-6.6, -0.6, 5.6], 2.3);
+      add(cylinder(3.9, 13, 24, 3.9, true), 0xd2402f, 3, 10.4, ring);
+      for (const x of [-0.5, 4.5])
+        add(cylinder(4.05, 0.8, 24, 4.05, true), gold, x, 10.4, ring);
+      add(cylinder(4.2, 1.4, 24, 3.7, true), ink, 9.8, 10.4, ring);
+      add(
+        whole([
+          [1.3, 13],
+          [1.3, 17],
+          [2.3, 19],
+          [2.3, 20],
+          [0, 20],
+        ]),
+        ink,
+        7,
+        0,
+        ring,
+      );
+      add(
+        whole([
+          [1.8, 13.4],
+          [1.8, 15],
+          [0, 16.6],
+        ]),
+        gold,
+        1.2,
+        0,
+        ring,
+      );
+      box(0xd2402f, -6.6, 11, ring, 7, 10, 8.4, 0.8);
+      box(cream, -6.6, 12.6, ring, 4, 4, 8.9, 0.6);
+      box(navy, -6.6, 16.6, ring, 9, 1.6, 10, 0.7);
+      box(gold, 11.8, 5, ring, 2.6, 2.6, 6, 0.8);
+      add(whole(arc(1.3, 1.3, -PI / 2, PI / 2, 6)), 0xfff2b8, 10.6, 12.6, ring);
+    });
+    car(0.56, () => {
+      wheels([-4, 4], 2);
+      box(navy, 0, 6.4, ring, 15, 2.4, 7, 0.8);
+      box(teal, 0, 10.4, ring, 15, 6.4, 7.8, 1);
+      for (let i = -1; i < 2; i++)
+        add(
+          whole(arc(2.6, 2.4, -PI / 2, PI / 2, 6)),
+          0xe2b76f,
+          i * 4.2,
+          14,
+          ring,
+        );
+    });
+    car(1.02, () => {
+      wheels([-4, 4], 2);
+      box(navy, 0, 6.4, ring, 14, 2.4, 7, 0.8);
+      box(gold, 0, 11.2, ring, 14, 8, 7.8, 1);
+      for (const x of [-3.6, 0, 3.6])
+        box(navy, x, 12, ring, 2.4, 3.4, 8.3, 0.4);
+      box(0xd2402f, 0, 16, ring, 15.4, 1.6, 9, 0.7);
+    });
+  },
+
+  curtain({ add, box, disc, move, light, dome }) {
+    const velvet = 0xb02d40,
+      deep = 0x7f1d31,
+      edge = 40;
+    // The scenery waiting behind: night, hills and a moon on a string.
+    box(0x24345f, 0, 2, -8, 82, 62, 4, 1);
+    add(slab(arc(34, 16, 0, PI, 20), 2), 0x31507a, -16, -24, -5);
+    add(slab(arc(32, 12, 0, PI, 20), 2), 0x3f6f79, 20, -24, -4);
+    add(
+      rod(
+        [
+          [8, 32],
+          [8, 18],
+        ],
+        0.3,
+        6,
+      ),
+      silver,
+      0,
+      0,
+      -4,
+    );
+    disc(0xffe9a8, 8, 10, -4, 8.4, 2);
+    disc(0xf3d27e, 5.6, 12, -3, 2, 2);
+    disc(0xf3d27e, 11, 7.4, -3, 1.4, 2);
+    for (const [x, y, r] of [
+      [-22, 18, 1.6],
+      [-12, 6, 1.1],
+      [26, 20, 1.2],
+      [22, 0, 1.5],
+      [-28, 2, 1.1],
+      [-5, 21, 1],
+    ])
+      add(slab(diamond(r, r * 1.5), 1, 0.3), cream, x, y, -4);
+    // Two curtains, gathered at the outer edges as they open.
+    for (const s of sides)
+      move(
+        [s * edge, 0, 2],
+        0,
+        (t) => ({ angle: 0, wide: 1 - 0.74 * t }),
+        () => {
+          for (let i = 0; i < 7; i++) {
+            const x = -s * (3 + i * 5.72);
+            add(
+              whole([
+                [2.4, -25],
+                [3.5, -24],
+                [2.9, 0],
+                [2.6, 26],
+              ]),
+              i % 2 ? velvet : 0xc43a4a,
+              x,
+              0,
+              i % 2 ? 0 : 1.4,
+            );
+            add(
+              whole([
+                [2.6, -26],
+                [3.7, -25.6],
+                [3.6, -23.6],
+                [2.6, -23],
+              ]),
+              gold,
+              x,
+              0,
+              i % 2 ? 0 : 1.4,
+            );
+          }
+          box(deep, -s * 20, 0, -1.4, 40, 50, 2);
+        },
+      );
+    // The arch in front of them.
+    box(walnut, 0, -32, 8, 102, 12, 26, 2);
+    box(ochre, 0, -26.6, 10, 100, 2, 25, 0.8);
+    for (const s of sides) {
+      box(gold, s * 45, 2, 10, 11, 58, 9, 2);
+      box(ochre, s * 45, 2, 14.4, 5, 50, 2, 0.8);
+      box(cream, s * 45, -26, 11, 13, 5, 11, 1.4);
+      box(cream, s * 45, 28, 11, 13, 5, 11, 1.4);
+    }
+    box(gold, 0, 32, 10, 102, 8, 10, 2);
+    add(slab(arc(17, 9, 0, PI, 18), 6, 1.4), gold, 0, 30, 14);
+    add(slab(diamond(3.4, 4.4), 2, 0.6, 1), velvet, 0, 33.4, 18);
+    for (let i = -3; i <= 3; i++) {
+      add(
+        slab(arc(6.2, 8.4, PI, 2 * PI, 14), 3, 1.2),
+        i % 2 ? velvet : 0xc43a4a,
+        i * 11.4,
+        28.4,
+        12,
+      );
+      add(
+        rod(arc(6, 8, PI, 2 * PI, 14, i * 11.4, 28.2), 0.6, 6),
+        gold,
+        0,
+        0,
+        14,
+      );
+    }
+    const lens: number[] = [],
+      halos: number[][] = [];
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 12;
+      disc(ink, x, -28, 22, 4.2, 3);
+      lens.push(...dome(x, -27.6, 23.4, 2.9));
+      halos.push([x, -26, 23, 10]);
+    }
+    light("warm", lens, ...halos);
   },
 };

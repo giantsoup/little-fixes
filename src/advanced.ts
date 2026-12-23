@@ -1,6 +1,7 @@
 import { wakeAt } from "./bench";
 import type { Kind } from "./cast";
-import type { Result } from "./circuit";
+import type { Part, Result } from "./circuit";
+import { bridge, diagram } from "./diagrams";
 import {
   board,
   edge,
@@ -18,6 +19,7 @@ import {
   projectAfter,
   projects,
   rigFor,
+  throttle,
   ticking,
   type Project,
 } from "./jobs";
@@ -34,6 +36,9 @@ const stages: Record<number, Kind> = {
   17: "jar",
   18: "doorbell",
   20: "moth",
+  21: "dancer",
+  22: "train",
+  23: "winch",
 };
 export const lessonKind = (lesson: number): Kind =>
   lesson === 4 ? "robot" : (stages[lesson] ?? "practice");
@@ -71,6 +76,20 @@ const chain = () =>
     const row = n % 2 ? "B" : "C";
     return edge("w" + n, row + (2 * n - 1), row + (n === 6 ? 12 : 2 * n + 1));
   });
+/** Lesson 23 uses jumpers for switches, one in each corner. */
+const switches: Record<string, () => Part> = {
+  tl: () => edge("tl", "P6", "B6"),
+  tr: () => edge("tr", "P12", "B12"),
+  bl: () => edge("bl", "D6", "Q6"),
+  br: () => edge("br", "D12", "Q12"),
+};
+const winch = (...shut: string[]) => [
+  edge("s", "+", "P2"),
+  edge("g", "-", "Q16"),
+  edge("ml", "motorL", "A6"),
+  edge("mr", "motorR", "A12"),
+  ...shut.map((id) => switches[id]()),
+];
 /** The board for each later lesson, ready for its first step. */
 const boards: Record<number, (b: Board) => void> = {
   8: (b) => (b.parts = amber()),
@@ -123,6 +142,9 @@ const boards: Record<number, (b: Board) => void> = {
     fit(b, "r", 10000);
     b.knob = { light: 1 };
   },
+  21: (b) => (b.parts = board("dancer").parts),
+  22: (b) => (b.parts = throttle(22000, 22000, 10)),
+  23: (b) => (b.parts = winch("tl", "br")),
 };
 function fit(b: Board, id: string, ohms: number) {
   const p = b.parts.find((p) => p.id === id);
@@ -146,6 +168,17 @@ export function enterStep(b: Board, lesson: number, step: number) {
   if (lesson === 15 && step === 3) {
     fit(b, "r", 47000);
     b.knob.start = 0;
+  }
+  // A new transistor, and a motor that isn't running yet.
+  if (lesson === 21 && step === 4) {
+    b.power = true;
+    b.trip = "";
+    b.knob = {};
+  }
+  if (lesson === 23 && (step === 1 || step === 4)) fresh(winch());
+  if (lesson === 23 && step === 5) {
+    fresh(winch("tl", "br"));
+    b.trip = "";
   }
   // “Nobody is pressing anything, and the light is on.”
   if (lesson === 18 && step === 4) b.knob = {};
@@ -175,6 +208,15 @@ export function lessonEvent(c: Course, b: Board, r: Result) {
       return flag("slow");
   }
   if (c.lesson === 16 && c.step === 3 && r.ledMA > 1) return flag("tick");
+  if (c.lesson === 21) {
+    if (c.step === 2 && r.trip) return flag("kick");
+    if (c.step === 5 && c.hit !== "calm") {
+      if (b.knob.turn && (r.mA.motor ?? 0) > 20) c.hit = "spun";
+      else if (!b.knob.turn && c.hit === "spun") return flag("calm");
+    }
+  }
+  if (c.lesson === 23 && c.step === 4 && r.trip && !c.shorted)
+    return (c.shorted = true);
   // Saved with the page, so a reload knows whether the light was on.
   if (c.lesson === 18 && c.step === 2)
     c.hit = (r.voltage("light", "-") ?? 0) > 3.5 ? "" : "clear";
@@ -1337,6 +1379,348 @@ export function laterPages(
           1,
           "When something goes wrong, you’ll know it’s in the last thing you added. That’s everything. The night watch is yours.",
           "If it all fails at once, where would you look?",
+        ),
+      ];
+    }
+    case 21: {
+      const turn = knobs(
+        b,
+        "Turn signal",
+        [
+          [0, "Off"],
+          [1, "On"],
+        ],
+        "turn",
+      );
+      const guard = () => {
+        if (!has("d")) b.parts.push(diode("d", "E9", "E2"));
+      };
+      return [
+        {
+          title: "What’s in a motor",
+          why: "Inside is a <b>coil</b>, a long wire wound round and round. Current through it makes a magnet, and the magnet turns the shaft. This coil’s wire adds up to 100 Ω.",
+          task: "Turn the signal on.",
+          controls: turn,
+          done: on("turn"),
+          success:
+            "She spins. The transistor keeps 0.2 V of the 5 V, so the motor takes 4.8 V ÷ 100 Ω = 48 mA.",
+          demo: set({ turn: 1 }),
+        },
+        prediction(
+          "Now let go",
+          "When the signal stops, the transistor opens in an instant. The coil still has 48 mA running through it.",
+          "What will that current try to do?",
+          ["Stop at once", "Keep going"],
+          1,
+          "Turn the signal off and see.",
+        ),
+        {
+          title: "The kick",
+          why: "This is the moment that keeps going wrong.",
+          task: "Turn the signal off.",
+          controls: turn,
+          done: c.hit === "kick",
+          success:
+            "The transistor died. A coil pushes back against any sudden change, so the voltage at the collector climbed until something gave way. We’ve fitted a new one.",
+          prime: set({ turn: 1 }),
+          demo: () => {
+            set({ turn: 0 })();
+            c.hit = "kick";
+          },
+        },
+        quiz(
+          "How hard does it push?",
+          "Multiply the coil’s size, in <b>henries</b>, by the change in current. Then divide by how long the change takes. This coil is 0.1 henries, and it loses 0.048 A in about 0.00001 seconds.",
+          "What’s 0.1 × 0.048 ÷ 0.00001?",
+          ["4.8 V", "48 V", "480 V"],
+          2,
+          "480 V, if anything could hold it back. This transistor gives up at 40 V.",
+          "Dividing by 0.00001 is the same as multiplying by 100,000.",
+        ),
+        {
+          title: "Somewhere to go",
+          why: "The current only needs a way round until it fades. A diode beside the motor gives it one. The stripe faces +5 V, so the diode does nothing while she spins.",
+          task: "Fit the diode.",
+          diagram: diagram("dancer"),
+          controls: btn("try:diode", "Fit the diode", "dark wide"),
+          act: guard,
+          done: has("d"),
+          success:
+            "If the collector rises 0.7 V above the supply, the diode opens and leads the current back round to the top of the motor.",
+          demo: guard,
+        },
+        {
+          title: "On and off again",
+          why: "Everything else is as it was.",
+          task: "Turn the signal on, then off.",
+          controls: turn,
+          done: c.hit === "calm",
+          success:
+            "She stops and the transistor lives. The collector only reached 5.70 V. That’s the supply plus the diode’s 0.7 V.",
+          prime: set({ turn: 1 }),
+          demo: () => {
+            set({ turn: 0 })();
+            c.hit = "calm";
+          },
+        },
+        quiz(
+          "Mind the stripe",
+          "Suppose the diode went in the other way round, with its stripe at the transistor.",
+          "What would happen when she’s switched on?",
+          [
+            "She’d spin just the same",
+            "Current would run straight past the motor",
+          ],
+          1,
+          "+5 V would pass through the diode and the transistor with nothing in the way, and trip the supply. The stripe belongs on the +5 V side.",
+          "A diode lets current through toward its stripe. Where would +5 V go?",
+        ),
+        quiz(
+          "Other coils",
+          "The same thing happens wherever a transistor switches a coil.",
+          "Which of these needs a diode beside it?",
+          [
+            "A lamp",
+            "A relay, whose magnet pulls a switch shut",
+            "A 1 kΩ resistor",
+          ],
+          1,
+          "A magnet made with wire is a coil. Motors, relays and door locks all kick.",
+          "Which one has a coil of wire in it?",
+        ),
+      ];
+    }
+    case 22: {
+      const pulse = () => {
+          part("th")!.b = "H6";
+        },
+        small = () => {
+          part("c1")!.uf = 1;
+        };
+      return [
+        {
+          title: "Flat out",
+          why: "A 555 is ticking on this board, but the transistor isn’t listening. A jumper holds its base resistor at +5 V, so the motor is always on.",
+          task: "Move that jumper to pin 3, the 555’s output.",
+          controls: btn("try:pulse", "Move it to pin 3", "dark wide"),
+          act: pulse,
+          chart: true,
+          done: part("th")?.b === "H6",
+          success:
+            "Now she lurches. The motor is on for 0.3 seconds, then off for 0.15, over and over.",
+          demo: pulse,
+        },
+        prediction(
+          "Ten times as often",
+          "A capacitor a tenth the size makes every pulse ten times shorter. The gaps shrink just as much.",
+          "How will the train run?",
+          ["Smoothly, at one speed", "Flat out", "Not at all"],
+          0,
+          "Swap it and see.",
+        ),
+        {
+          title: "Too quick to follow",
+          why: "A train is heavy. It can’t stop and start 22 times a second.",
+          task: "Fit the 1 µF capacitor.",
+          controls: btn("try:small", "Fit 1 µF", "dark wide"),
+          act: small,
+          chart: true,
+          done: part("c1")?.uf === 1,
+          success:
+            "Smooth, at about two thirds of full speed. The motor is only ever fully on or fully off, and the train feels the average.",
+          demo: small,
+        },
+        quiz(
+          "Work out the share",
+          "The capacitor fills through R1 and R2, and the motor is on. It empties through R2 alone, and the motor is off. So the share spent on is (R1 + R2) ÷ (R1 + 2 × R2).",
+          "Both are 22 kΩ. What’s the share?",
+          ["50%", "67%", "100%"],
+          1,
+          "44 ÷ 66 is 67%. The capacitor cancels out. It sets how often, and the resistors set how much.",
+          "R1 + R2 is 44. R1 + 2 × R2 is 66.",
+        ),
+        {
+          ...probe("-", "J6"),
+          title: "What a meter sees",
+          why: "Pin 3 jumps between 0 V and 4.9 V. A meter is as slow as a train.",
+          task: "Measure pin 3. Black on 0 V, red on J6.",
+          done: reading("-", "J6"),
+          success:
+            "It settles near 3.2 V, about 67% of 4.9 V. A steady reading can hide a very busy wire, which is why the chart is useful.",
+          demo: pair("-", "J6"),
+        },
+        prediction(
+          "Change the share",
+          "R1 only helps with filling, while the motor is on.",
+          "What will a larger R1 do?",
+          ["Speed the train up", "Slow it down", "Nothing"],
+          0,
+          "Try 68 kΩ.",
+        ),
+        {
+          title: "A longer push",
+          why: "R1 is the resistor from the top rail.",
+          task: "Swap R1 for 68 kΩ.",
+          ...swap("r1", [22000, 68000]),
+          chart: true,
+          done: part("r1")?.ohms === 68000,
+          success:
+            "(68 + 22) ÷ (68 + 44) is 80%. Look at the chart. The pulses got longer and the gaps stayed the same.",
+          demo: () => fit(b, "r1", 68000),
+        },
+        quiz(
+          "Why not a resistor?",
+          "A resistor in the motor’s path would slow it down as well, by keeping some of the voltage for itself.",
+          "Where would that share of the energy go?",
+          ["Into heat", "Back to the supply"],
+          0,
+          "Pulsing avoids that. Fully on, the transistor keeps only 0.2 V. Fully off, no current flows. It’s called <b>pulse-width modulation</b>, or PWM, and it dims most of the lights around you.",
+          "Remember the half-on transistor that kept 2.4 V for itself.",
+        ),
+      ];
+    }
+    case 23: {
+      const corners: [string, string][] = [
+        ["tl", "Top left"],
+        ["tr", "Top right"],
+        ["bl", "Bottom left"],
+        ["br", "Bottom right"],
+      ];
+      const shut = corners.map(([id]) => id).filter(has),
+        motor = ma("motor");
+      const toggles = corners
+        .reduce<[string, string][][]>(
+          (rows, [id, name], i) => {
+            rows[i >> 1].push([
+              "try:" + id,
+              (has(id) ? "Open " : "Close ") + name.toLowerCase(),
+            ]);
+            return rows;
+          },
+          [[], []],
+        )
+        .map((row) => knobs(b, "", row))
+        .join("");
+      const flick = (id: string) => {
+        if (has(id)) drop(id);
+        else b.parts.push(switches[id]());
+        b.power = true;
+      };
+      const only = (...ids: string[]) => {
+        drop(...Object.keys(switches));
+        b.parts.push(...ids.map((id) => switches[id]()));
+        b.power = true;
+      };
+      const crossed = b.trip
+        ? "Those two make a short circuit. Open one of them."
+        : "";
+      const turnOver = () => {
+        const [l, r] = [part("ml")!, part("mr")!];
+        [l.b, r.b] = [r.b, l.b];
+      };
+      return [
+        {
+          title: "Swap the ends",
+          why: "The current goes in at Motor 1 and out at Motor 2, and the curtain opens. A motor turns whichever way its current flows.",
+          task: "Swap the motor’s two leads.",
+          controls: btn("try:swap", "Swap the leads", "dark wide"),
+          act: turnOver,
+          done: part("ml")?.b === "A12",
+          success:
+            "The curtain closes. Same supply and same motor, with the current going through it the other way.",
+          demo: turnOver,
+        },
+        {
+          title: "Four switches",
+          why: "Nobody wants to swap leads during a show. Put a switch in each corner instead. On this board, a jumper is a closed switch.",
+          task: "Close two switches so the curtain opens. Current should go from Motor 1 to Motor 2.",
+          diagram: bridge(shut),
+          controls: toggles,
+          act: flick,
+          done: motor > 40,
+          fail:
+            crossed ||
+            (motor < -40
+              ? "That works, but the curtain is closing. Try the other corners."
+              : ""),
+          success:
+            "Top left and bottom right. The current comes down one side, crosses the motor and leaves by the other. The drawing looks like an H, so this is called an <b>H-bridge</b>.",
+          demo: () => only("tl", "br"),
+        },
+        {
+          title: "And back",
+          why: "The other two corners are still unused.",
+          task: "Make the curtain close.",
+          diagram: bridge(shut),
+          controls: toggles,
+          act: flick,
+          done: motor < -40,
+          fail: crossed,
+          success:
+            "Top right and bottom left. No leads were moved, and the current crosses the motor from right to left.",
+          demo: () => only("tr", "bl"),
+        },
+        prediction(
+          "One side only",
+          "All four switches are open again. Look at the two on the left, one above the other.",
+          "What happens if both of those close?",
+          ["Nothing", "The curtain opens", "+5 V meets 0 V"],
+          2,
+          "It’s safe to try here.",
+        ),
+        {
+          title: "The pair to avoid",
+          why: "The supply will switch itself off if it has to.",
+          task: "Close top left and bottom left.",
+          diagram: bridge(shut),
+          controls: toggles,
+          act: flick,
+          done: c.shorted,
+          success:
+            "The supply tripped. The current went straight down one side without passing the motor. This is <b>shoot-through</b>, and in a bigger machine it destroys both switches.",
+          demo: () => {
+            only("tl", "bl");
+            c.shorted = true;
+          },
+        },
+        quiz(
+          "A transistor up top",
+          "Transistors can be the switches. The bottom two are the kind you know, called <b>NPN</b>. The emitter is at 0 V, and pushing current into the base turns it on. The top two are <b>PNP</b>. The emitter is at +5 V, and drawing current out of the base turns it on.",
+          "How do you switch on a top one?",
+          [
+            "Join its base to +5 V through a resistor",
+            "Join its base to 0 V through a resistor",
+          ],
+          1,
+          "Current leaves the base toward something lower. The base settles 0.7 V below the emitter, at 4.3 V.",
+          "The current has to come out of the base. Which way is downhill?",
+        ),
+        quiz(
+          "One wakes the other",
+          "Here’s a neat trick. Each top base has a resistor to the <b>opposite</b> side of the motor. Now the bottom right transistor switches on, and pulls the right side of the motor down to nearly 0 V.",
+          "Which top transistor does that switch on?",
+          ["Top left", "Top right"],
+          0,
+          "Top left, the very one that’s needed. So two buttons can work all four transistors.",
+          "Look for the base whose resistor goes to the right side.",
+        ),
+        quiz(
+          "Enough push",
+          "The motor takes 46 mA and each transistor multiplies by 50, so a base needs at least 0.92 mA. A top base resistor gets 5 − 0.7 − 0.2 = 4.1 V.",
+          "Which resistor is small enough?",
+          ["1 kΩ", "10 kΩ"],
+          0,
+          "4.1 V ÷ 1 kΩ is 4.1 mA, more than four times what it needs. 10 kΩ would give 0.41 mA and leave it half on.",
+          "Divide 4.1 V by each and compare with 0.92 mA.",
+        ),
+        quiz(
+          "The sign tells you",
+          "Red is on Motor 1 and black is on Motor 2. While the curtain opens, the meter reads 4.60 V.",
+          "What will it read while the curtain closes?",
+          ["4.60 V", "0 V", "−4.60 V"],
+          2,
+          "The higher side is now Motor 2, so red minus black is negative. That minus sign is how you’ll know the direction changed.",
+          "The meter reads red minus black. Which side is higher now?",
         ),
       ];
     }

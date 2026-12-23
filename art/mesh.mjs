@@ -95,7 +95,10 @@ function rough(index, place, error) {
 }
 
 /** `coarse` rounds normals to about a degree and UVs to half a texel, which gzips far better. */
-function pack(mesh, { bits, error, normals, uvs, coarse = false }) {
+function pack(
+  mesh,
+  { bits, error, normals, uvs, coarse = false, whole = false },
+) {
   const snap = (v, step) => (coarse ? Math.round(v / step) * step : v);
   const min = [0, 1, 2].map((k) =>
       mesh.position.reduce(
@@ -151,7 +154,7 @@ function pack(mesh, { bits, error, normals, uvs, coarse = false }) {
       ...(uvs ? mesh.uv.slice(v * 2, v * 2 + 2) : [0, 0]),
     ]),
   );
-  if (coarse) index = rough(index, place, error * 14);
+  if (coarse && !whole) index = rough(index, place, error * 14);
   [index] = MeshoptSimplifier.simplifyWithAttributes(
     new Uint32Array(index),
     place,
@@ -262,7 +265,9 @@ for (const name of cast) {
       pack(m, {
         bits: 11,
         coarse: true,
-        error: m.name === name ? error : E * 2,
+        // A piece that turns shows its back as well.
+        whole: m.name.startsWith("move"),
+        error: /^(lens|glass)/.test(m.name) ? E * 2 : error,
         normals: true,
         uvs: m.uv.length > 0,
       }),

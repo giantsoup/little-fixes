@@ -23,7 +23,16 @@ export type Device =
   | { kind: "load"; id: string; a: string; b: string; ohms: number }
   /** Holds a point at a voltage above the supply's 0 V. Above `max` mA it gives up. */
   | { kind: "source"; id: string; a: string; volts: number; max: number }
-  | { kind: "npn"; id: string; c: string; b: string; e: string }
+  | { kind: "npn" | "pnp"; id: string; c: string; b: string; e: string }
+  /** A motor's winding. It has resistance, and it resists any change in its current. */
+  | {
+      kind: "coil";
+      id: string;
+      a: string;
+      b: string;
+      ohms: number;
+      henries: number;
+    }
   | {
       kind: "gate";
       id: string;
@@ -58,8 +67,21 @@ export type Live = {
   chips: Record<string, boolean>;
   /** The guess an undecided input makes, rerolled by the caller. */
   noise: Record<string, boolean>;
+  /** Current through each coil, in mA. */
+  coils: Record<string, number>;
+  /** How fast a motor turns, where 1 is flat out and below 0 is backwards. */
+  speed: number;
+  /** How far whatever it drives has got. */
+  at: number;
 };
-export const live = (): Live => ({ caps: {}, chips: {}, noise: {} });
+export const live = (): Live => ({
+  caps: {},
+  chips: {},
+  noise: {},
+  coils: {},
+  speed: 0,
+  at: 0,
+});
 
 export type Result = {
   ledMA: number;
@@ -74,6 +96,8 @@ export type Result = {
   undecided: string[];
   /** Transistors that are only half on. */
   partly: string[];
+  /** The most volts any transistor had to hold back as a coil's path was cut. */
+  kick: number;
   continuity: (a: string, b: string) => boolean;
   voltage: (red: string, black: string) => number | null;
   node: (id: string) => string;
@@ -84,13 +108,17 @@ const oneLed: Rig = {
 };
 export const drop = 0.7,
   gain = 50,
-  settled = 0.2;
+  settled = 0.2,
+  /** A small transistor gives up when it has to hold back more than this. */
+  breakdown = 40;
 /** Logic levels: below is no, above is yes, between is anyone's guess. */
 export const low = 1.5,
   high = 3.5;
 const leak = 1e-10,
   /** Less than a leak between two blocked parts can pass, in mA. */
-  trickle = 1e-12;
+  trickle = 1e-12,
+  /** Seconds. Short enough that a coil's current hasn't begun to change. */
+  blink = 1e-7;
 
 function strip(id: string): string {
   const hole = /^([A-JPQ])([1-9]|1[0-7])$/.exec(id);
@@ -148,8 +176,12 @@ type Bend = {
   b: string;
   volts: number;
   back?: number;
+  /** A transistor's collector, and which end of the junction its current enters. */
   c?: string;
+  pnp?: boolean;
 };
+/** The two ends a transistor joins. Current enters at the first. */
+const path = (d: Bend): [string, string] => (d.pnp ? [d.a, d.c!] : [d.c!, d.b]);
 type Link = { id: string; a: string; b: string; mS: number; push: number };
 
 /**
@@ -176,6 +208,7 @@ export function solve(
     meterMA: 0,
     undecided: [],
     partly: [],
+    kick: 0,
     voltage: () => null,
   });
   if (!power) return off(null);
@@ -239,6 +272,17 @@ export function solve(
   }
   for (const d of rig.devices) {
     if (d.kind === "load") resist(d.id, d.a, d.b, d.ohms);
+    if (d.kind === "coil" && node(d.a) !== node(d.b)) {
+      const push = dt ? d.henries / dt : 0,
+        mS = 1000 / (d.ohms + push);
+      links.push({
+        id: d.id,
+        a: node(d.a),
+        b: node(d.b),
+        mS,
+        push: (-mS * push * (memory.coils[d.id] ?? 0)) / 1000,
+      });
+    }
     if (d.kind === "led")
       bends.push({
         id: d.id,
@@ -253,6 +297,15 @@ export function solve(
         a: node(d.b),
         b: node(d.e),
         c: node(d.c),
+        volts: drop,
+      });
+    if (d.kind === "pnp")
+      bends.push({
+        id: d.id,
+        a: node(d.e),
+        b: node(d.b),
+        c: node(d.c),
+        pnp: true,
         volts: drop,
       });
   }
@@ -283,13 +336,13 @@ export function solve(
     active.forEach((d, i) => {
       if (!modes[i]) return;
       join(d.a, d.b);
-      if (d.c) join(d.c, d.b);
+      if (d.c) join(...path(d));
     });
     // Only supply-referenced points have a voltage worth reporting.
     const firm = reach();
     active.forEach((d) => {
       join(d.a, d.b);
-      if (d.c) join(d.c, d.b);
+      if (d.c) join(...path(d));
     });
     for (const id of reach()) touch(id);
     const here = (id: string) => fixed.has(id) || known.has(id);
@@ -326,7 +379,7 @@ export function solve(
       if (!here(d.a)) return;
       if (!modes[i]) {
         conduct(d.a, d.b, leak);
-        if (d.c) conduct(d.c, d.b, leak);
+        if (d.c) conduct(...path(d), leak);
         return;
       }
       const at = branch[i];
@@ -337,15 +390,16 @@ export function solve(
       rows[at][at] -= soft;
       rows[at][n] += modes[i] < 0 ? -d.back! : d.volts;
       if (!d.c) return;
+      const [enter, leave] = path(d);
       if (modes[i] === 2) {
-        into(d.c, collector[i], 1);
-        into(d.b, collector[i], -1);
-        add(collector[i], d.c, 1);
-        add(collector[i], d.b, -1);
+        into(enter, collector[i], 1);
+        into(leave, collector[i], -1);
+        add(collector[i], enter, 1);
+        add(collector[i], leave, -1);
         rows[collector[i]][n] += settled;
       } else {
-        into(d.c, at, gain);
-        into(d.b, at, -gain);
+        into(enter, at, gain);
+        into(leave, at, -gain);
       }
     });
     if (gauge >= 0) {
@@ -371,6 +425,10 @@ export function solve(
     active.forEach((d, i) => {
       if (wrong || !here(d.a)) return;
       const across = volts.get(d.a)! - volts.get(d.b)!;
+      const held = () => {
+        const [enter, leave] = path(d);
+        return volts.get(enter)! - volts.get(leave)!;
+      };
       if (modes[i] === 0) {
         if (across > d.volts + 1e-9) wrong = [i, d.c ? 2 : 1];
         else if (d.back && -across > d.back + 1e-9) wrong = [i, -1];
@@ -379,12 +437,7 @@ export function solve(
       } else if (flow[i] < trickle) wrong = [i, 0];
       else if (d.c && modes[i] === 2 && lift[i] > gain * flow[i] + 1e-9)
         wrong = [i, 1];
-      else if (
-        d.c &&
-        modes[i] === 1 &&
-        volts.get(d.c)! - volts.get(d.b)! < settled - 1e-9
-      )
-        wrong = [i, 2];
+      else if (d.c && modes[i] === 1 && held() < settled - 1e-9) wrong = [i, 2];
     });
     return {
       volts,
@@ -533,7 +586,7 @@ export function solve(
     spend(d.a, d.b, flow[i]);
     if (d.c) {
       mA[d.id + "-c"] = lift[i];
-      spend(d.c, d.b, lift[i]);
+      spend(...path(d), lift[i]);
     }
   });
   if (metered) spend(probe.red, probe.black, state.meterMA);
@@ -560,6 +613,27 @@ export function solve(
       );
   const supplyMA = total.get(rig.reverse ? minus : plus) ?? 0;
   if (supplyMA > 100 + 1e-9) return off("Supply overload above 100 mA.");
+  // A coil whose path is cut keeps pushing. Look at the very moment it happens.
+  let kick = 0;
+  if (dt > blink) {
+    const cut = rig.devices.some((d) => {
+      const was = d.kind === "coil" ? Math.abs(memory.coils[d.id] ?? 0) : 0;
+      return was > 1 && Math.abs(mA[d.id] ?? 0) < was * 0.6;
+    });
+    if (cut)
+      kick = solve(parts, power, rig, structuredClone(memory), blink).kick;
+    if (kick > breakdown)
+      return off(
+        `The motor’s kick went past ${breakdown} V, and the transistor died. We fitted a new one.`,
+      );
+  } else if (dt)
+    active.forEach((d, i) => {
+      if (!d.c || modes[i] || !volts.has(d.c)) return;
+      const [enter, leave] = path(d);
+      kick = Math.max(kick, volts.get(enter)! - volts.get(leave)!);
+    });
+  for (const d of rig.devices)
+    if (d.kind === "coil" && dt) memory.coils[d.id] = mA[d.id] ?? 0;
   for (const p of parts)
     if (p.kind === "cap" && dt) {
       const a = volts.get(node(p.a)),
@@ -577,7 +651,10 @@ export function solve(
     supplyMA,
     meterMA: state.meterMA,
     undecided,
-    partly: active.filter((d, i) => d.c && modes[i] === 1).map((d) => d.id),
+    partly: active
+      .filter((d, i) => d.c && modes[i] === 1 && lift[i] > 1e-3)
+      .map((d) => d.id),
+    kick,
     voltage(red, black) {
       const a = node(red),
         b = node(black);

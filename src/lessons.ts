@@ -9,7 +9,7 @@ import {
   type State,
   type Board,
 } from "./game";
-import { solve, type Result } from "./circuit";
+import { solve, type Live, type Result } from "./circuit";
 import { btn, feedback, predictionFeedback, schematic } from "./ui";
 import {
   afterLesson,
@@ -49,6 +49,9 @@ export const titles = [
   "Remembering",
   "Split the search",
   "Blocks and joins",
+  "Coils kick back",
+  "Speed in pulses",
+  "Both ways round",
 ];
 export const subtitles = [
   "Follow the path back to a battery",
@@ -71,6 +74,9 @@ export const subtitles = [
   "Two gates that hold on to a yes",
   "Find one fault in three readings",
   "Match what one part gives to what the next needs",
+  "Stop a motor without losing a transistor",
+  "Switch a motor so fast it only feels the average",
+  "Reverse a motor with four switches",
 ];
 export function setupLesson(s: State, lesson: number) {
   const c = s.course;
@@ -177,7 +183,7 @@ export type Card = {
   power?: boolean;
   chart?: boolean;
 };
-export function courseView(s: State, b: Board, r: Result) {
+export function courseView(s: State, b: Board, r: Result, memory?: Live) {
   const c = s.course,
     l = c.lesson;
   const take = (id: string) => () => {
@@ -1023,7 +1029,7 @@ export function courseView(s: State, b: Board, r: Result) {
           ? "Closed loop · Bulb on"
           : "Open loop · Bulb off"
       : l > 7 && ![9, 10, 11, 13, 19, 20].includes(l)
-        ? status(lessonKind(l), b, r)
+        ? status(lessonKind(l), b, r, memory)
         : l === 6 || l === 7
           ? (l === 6 ? b.parts.find((p) => p.id === "r")?.ohms + " Ω · " : "") +
             "LED current · " +

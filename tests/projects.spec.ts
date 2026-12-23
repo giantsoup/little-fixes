@@ -267,6 +267,56 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("runTests");
       await expect(note).toContainText("passed your tests and the hidden ones");
     },
+    dancer: async ({ run, fit, probe, row, note }, p) => {
+      await run("guess:Keep going", "power", "knob:turn=1");
+      await expect(p.locator("#message")).toContainText("She’s spinning");
+      await run("knob:turn=0");
+      await expect(p.locator("body")).toContainText("the transistor died");
+      await expect(note).toContainText("A coil pushes back");
+      await fit("diode", "E9", "E2");
+      await run("power", "knob:turn=1");
+      await probe("V", "motorA", "motorK");
+      await expect(row("Across the motor")).toHaveText("✓");
+      await run("knob:turn=0");
+      await expect(row("Highest at the collector")).toHaveText("✓");
+      await run("knob:turn=1", "knob:turn=0", "knob:turn=1", "knob:turn=0");
+      await expect(row("Starts and stops")).toHaveText("✓");
+    },
+    train: async ({ run, fit, move, take, row }, p) => {
+      await run("power", "lap");
+      await expect(row("Pulses")).toHaveText("✗");
+      await expect(p.locator("#message")).toContainText("Speed · 9");
+      await run("power");
+      await move("P10", "H6");
+      await take("A5");
+      await fit("22000", "A5", "A9");
+      await take("I5");
+      await fit("c1", "I5", "Q6");
+      await run("power");
+      await expect(p.locator("#message")).toContainText(
+        /Speed · (5[6-9]|6[0-3])%/,
+      );
+      await run("lap");
+      await expect(row("Pulses")).toHaveText("✓");
+      await expect(row("Speed")).toHaveText("✓");
+    },
+    curtain: async ({ run, fit, probe, row }, p) => {
+      await run("power");
+      await probe("V", "motorL", "motorR");
+      await run("knob:open=1");
+      await expect(row("Opening")).toHaveText("✓");
+      await expect(p.locator("#message")).toContainText("The curtain is open.");
+      await run("knob:open=0", "power");
+      await fit("1000", "G8", "G4");
+      await fit("wire", "J3", "Q3");
+      await fit("1000", "D5", "D14");
+      await run("power", "knob:open=1", "knob:close=1");
+      await expect(p.locator("body")).toContainText("Both sides switched on");
+      await run("power", "knob:open=1", "knob:open=0", "knob:close=1");
+      await expect(row("Closing")).toHaveText("✓");
+      await run("knob:close=0");
+      await expect(row("Both let go")).toHaveText("✓");
+    },
   };
 
 test.beforeEach(async ({ page: p }) => {
@@ -295,15 +345,22 @@ for (const k of projects.slice(2))
     await b.turn(chapterOf(k));
     await expect(b.act("job:" + k)).toHaveCount(0);
     await b.run("lesson:" + lesson);
-    await expect(b.note).toContainText(`Lesson ${lesson} of 20`, {
+    await expect(b.note).toContainText(`Lesson ${lesson} of 23`, {
       ignoreCase: true,
     });
-    while (!(await b.note.locator(".quote").count())) {
+    for (let step = 1; !(await b.note.locator(".quote").count()); step++) {
       // No step may open by calling the last one's correct answer a mistake.
       await expect(b.note).not.toContainText("Try again");
-      await b.run("showLesson", "advance");
+      await b.run("showLesson");
+      if (process.env.LF_SHOTS && process.env.LF_STEPS)
+        await p.screenshot({
+          path: `${process.env.LF_SHOTS}/lesson${lesson}-${step}.png`,
+        });
+      await b.run("advance");
     }
     await expect(b.note).toContainText(titleOf(k));
+    if (process.env.LF_SHOTS)
+      await p.screenshot({ path: `${process.env.LF_SHOTS}/${k}-ticket.png` });
     await expect(b.act("stamp")).toHaveCount(0);
     await repairs[k]!(b, p);
     await expect(b.note).toContainText("It works!");
@@ -567,7 +624,7 @@ test("with everything repaired the shop runs together", async ({ page: p }) => {
   await run("settings");
   const s = fresh();
   s.done = [...projects];
-  s.course.completed = Array.from({ length: 20 }, (_, n) => n + 1);
+  s.course.completed = Array.from({ length: 23 }, (_, n) => n + 1);
   s.job = "watchLab";
   s.shelf = true;
   await p.locator("#file").setInputFiles({

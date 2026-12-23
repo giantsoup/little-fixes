@@ -95,6 +95,13 @@ export const names: Record<string, string> = {
   coin: "Coin",
   sensor: "Sensor",
   set: "Set",
+  turn: "Turn",
+  motorA: "Motor +",
+  motorK: "Motor −",
+  motorL: "Motor 1",
+  motorR: "Motor 2",
+  open: "Open",
+  close: "Close",
 };
 for (const k of Object.keys(leads) as Kind[])
   for (const id of leads[k]) points[id] ??= { x: 0, y: -20.7 };
@@ -253,7 +260,7 @@ export function fits(
     return "Use the breadboard between the terminals.";
   return "";
 }
-export const lessonCount = 20;
+export const lessonCount = 23;
 const tally = (v: unknown, fine: (n: number) => boolean) =>
   !!v &&
   typeof v === "object" &&
@@ -431,11 +438,11 @@ export const tutorial = [
 ];
 /** The color of the cord on each gadget lead. */
 export const leadColor = (id: string) =>
-  ["+", "anode", "boxA"].includes(id)
+  ["+", "anode", "boxA", "motorA"].includes(id)
     ? 0xf66945
-    : ["amberA", "lampA"].includes(id)
+    : ["amberA", "lampA", "motorL"].includes(id)
       ? 0xf0a63a
-      : id === "blueA"
+      : ["blueA", "motorR"].includes(id)
         ? 0x41a4f0
         : id === "-" || id.endsWith("K") || id === "cathode"
           ? 0x17292d
@@ -452,6 +459,9 @@ export const wireColor = ({ a, b }: Part) => {
     boxA: 0xe66035,
     amberA: 0xe09020,
     lampA: 0xe09020,
+    motorA: 0xe66035,
+    motorL: 0xe09020,
+    motorR: 0x2f93d6,
     blueA: 0x2f93d6,
     cathode: 0x334653,
   };

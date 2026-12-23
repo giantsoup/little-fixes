@@ -34,6 +34,10 @@ export const sizes: Record<Kind, { units: number; tall: number }> = {
   doorbell: size(50, 78),
   jukebox: size(66, 78),
   watch: size(90, 78),
+  dancer: size(80, 78),
+  train: size(104, 66),
+  curtain: size(104, 78),
+  winch: size(104, 78),
 };
 const two = [0.28, 0.72],
   three = [0.25, 0.5, 0.75];
@@ -56,6 +60,10 @@ export const exits: Record<Kind, number[]> = {
   doorbell: three,
   jukebox: three,
   watch: three,
+  dancer: three,
+  train: two,
+  curtain: [0.17, 0.37, 0.63, 0.83],
+  winch: two,
 };
 
 /** The colour of a light when it is off, working, far too bright, and around it. */
@@ -72,12 +80,23 @@ export type Light = {
   halo: number[];
   glow(level: number): { lens: number[]; halo: number[] };
 };
+/** A piece that moves. It stands on an upright axis, tipped towards the player. */
+export type Moving = {
+  mesh: number[];
+  /** Where the axis stands. */
+  axis: [x: number, y: number, z: number];
+  tilt: number;
+  /** Turns the bench's 0 to 1 into an angle and a stretch away from the axis. */
+  pose: (turn: number) => { angle: number; wide: number };
+};
 export type Kit = ReturnType<typeof kit>;
 
 /** The palette and tools that every drawing shares. */
 function kit() {
   // Bake a soft upper-left highlight into a single unlit shell mesh.
-  const shell: number[] = [];
+  const shell: number[] = [],
+    moving: Moving[] = [];
+  let into = shell;
   function add(
     shape: Shape,
     color: number,
@@ -85,7 +104,7 @@ function kit() {
     y = 0,
     z = 0,
     angle = 0,
-    out = shell,
+    out = into,
   ) {
     const rgb = paint(color),
       c = Math.cos(angle),
@@ -94,10 +113,28 @@ function kit() {
       const [px, py, pz, a, b, nz] = shape.slice(i, i + 6);
       const nx = a * c - b * s,
         ny = a * s + b * c;
+      out.push(px * c - py * s + x, px * s + py * c + y, pz + z);
+      // A moving piece keeps its normals, so the highlight stays put as it turns.
+      if (into !== shell) {
+        out.push(nx, ny, nz, ...rgb);
+        continue;
+      }
       const shade = 0.63 + 0.37 * nz + 0.34 * ny - 0.21 * nx;
-      out.push(px * c - py * s + x, px * s + py * c + y, pz + z, 0, 0, 1);
-      out.push(...rgb.map((v) => v * shade));
+      out.push(0, 0, 1, ...rgb.map((v) => v * shade));
     }
+  }
+  /** Whatever `make` adds becomes one moving piece, measured from its axis. */
+  function move(
+    axis: Moving["axis"],
+    tilt: number,
+    pose: Moving["pose"],
+    make: () => void,
+  ) {
+    const mesh: number[] = [];
+    moving.push({ mesh, axis, tilt, pose });
+    into = mesh;
+    make();
+    into = shell;
   }
   function box(
     color: number,
@@ -230,7 +267,9 @@ function kit() {
   }
   return {
     shell,
+    moving,
     lights,
+    move,
     add,
     box,
     disc,
@@ -315,6 +354,12 @@ function radio({ box, disc, bulb }: Kit) {
 export function gadget(kind: Kind) {
   const k = kit();
   if (kind === "practice") k.holder("red");
-  else (kind === "robot" ? robot : kind === "radio" ? radio : toys[kind])(k);
-  return { units: sizes[kind].units, shell: k.shell, lights: k.lights };
+  else
+    (kind === "robot"
+      ? robot
+      : kind === "radio"
+        ? radio
+        : toys[kind === "winch" ? "curtain" : kind])(k);
+  const { shell, moving, lights } = k;
+  return { units: sizes[kind].units, shell, moving, lights };
 }

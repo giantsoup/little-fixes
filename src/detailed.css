@@ -493,6 +493,10 @@
   color: #2b1a0c;
   font: 700 12.5px/1 var(--title);
 }
+.detailed #probes button.long {
+  font-size: 10px;
+  white-space: nowrap;
+}
 .detailed #probes button::after {
   content: "";
   position: absolute;

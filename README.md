@@ -2,7 +2,7 @@
 
 [Open the workshop](https://giantsoup.github.io/little-fixes/)
 
-Fifteen repairs and twenty short lessons, from a robot with one loose wire to a harbor alarm built from a written spec. The first seven lessons cover loops, breadboard strips, continuity, voltage, LEDs, resistance and schematics. After that, each new repair asks for one lesson first:
+Eighteen repairs and twenty-three short lessons, from a robot with one loose wire to a stage curtain that opens and closes. The first seven lessons cover loops, breadboard strips, continuity, voltage, LEDs, resistance and schematics. After that, each new repair asks for one lesson first:
 
 | Chapter                | Repairs                                       | New ideas                                |
 | ---------------------- | --------------------------------------------- | ---------------------------------------- |
@@ -11,6 +11,7 @@ Fifteen repairs and twenty short lessons, from a robot with one loose wire to a 
 | 2 · Expect the worst   | Torch, badges, moth, clock                    | Diodes, tolerance, sensors, transistors  |
 | 3 · Time and logic     | Alarm clock, lighthouse, cookie jar, doorbell | Capacitors, the 555 timer, gates, memory |
 | 4 · On your own        | Jukebox, night watch                          | Fault-finding, designing from a spec     |
+| 5 · Things that move   | Dancer, train, stage curtain                  | Coils, speed in pulses, reversing        |
 
 From the owl on, a ticket carries a test sheet. Readings write themselves in as you take them, and the ticket can be stamped once every line passes. A stamp unlocks a sandbox copy. The jukebox hides two faults that change each time you play it.
 
@@ -64,16 +65,17 @@ GitHub Actions runs the circuit tests and TypeScript build before publishing the
 
 ## Model scope
 
-The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfabs.com/mini-bread-board-4-5x3-5cm.html) with [2.54 mm pitch and a 7.62 mm center span](https://www.nznelectronics.co.nz/apps/nzn/doc/solderless-breadboard-170-point/46276424138848#page=1). Each column contains two separate groups of five. Projects 11 to 15 add a + rail along the top and a 0 V rail along the bottom, each joined from end to end. It keeps 17 columns so the holes stay large enough for a finger. A real board of this kind has more. The meter uses a [167 × 84 × 46 mm reference envelope](https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-117). The board, meter and gadgets have separate viewing scales to keep the holes and controls usable with fingers.
+The board follows the [45 × 35 × 8.5 mm mini-board format](https://www.makerfabs.com/mini-bread-board-4-5x3-5cm.html) with [2.54 mm pitch and a 7.62 mm center span](https://www.nznelectronics.co.nz/apps/nzn/doc/solderless-breadboard-170-point/46276424138848#page=1). Each column contains two separate groups of five. Projects 11 to 15, 17 and 18 add a + rail along the top and a 0 V rail along the bottom, each joined from end to end. It keeps 17 columns so the holes stay large enough for a finger. A real board of this kind has more. The meter uses a [167 × 84 × 46 mm reference envelope](https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-117). The board, meter and gadgets have separate viewing scales to keep the holes and controls usable with fingers.
 
 The simulator (`src/circuit.ts`) solves the whole circuit at every step. It uses ideal wires, and simple models for everything else:
 
 - LEDs drop 2 V (blue 3 V), diodes 0.7 V, and neither changes with temperature.
 - A transistor multiplies its base current by 50 and keeps 0.2 V when fully on.
 - Capacitors have exactly their marked value and work either way round. The 555 runs from its textbook thresholds.
+- A motor is a 100 Ω resistor and a 0.1 H coil. Its speed follows the average current, and it doesn’t generate a voltage of its own as it turns. Cutting its current with no diode beside it destroys the transistor. The curtain’s motor has diodes built in.
 - Gates read under 1.5 V as no and over 3.5 V as yes. Anything between, or an input connected to nothing, is undecided and drifts.
 
-`src/jobs.ts` holds each project's board, parts and hidden devices. `src/bench.ts` holds its test sheet and the checks behind the stamp. `src/advanced.ts` holds Lessons 8 to 20.
+`src/jobs.ts` holds each project's board, parts and hidden devices. `src/bench.ts` holds its test sheet and the checks behind the stamp. `src/advanced.ts` holds Lessons 8 to 23.
 
 ## Detailed artwork
 
@@ -83,7 +85,7 @@ To rebuild it, create a Python 3.13 environment in `art/.venv` with `bpy`, `pill
 
 1. `python fetch.py` downloads the source scans.
 2. `python room.py plates` renders the room. `python room.py preview shop` is a quick check.
-3. `python props.py bake` and `python props.py ink` make the props and ticket drawings. `cast.py` does the same for the thirteen later gadgets.
+3. `python props.py bake` and `python props.py ink` make the props and ticket drawings. `cast.py` does the same for the sixteen later gadgets.
 4. `python pack.py` compresses everything into `public/detailed`. It runs `mesh.mjs` to simplify the models. Set `ERROR` lower to keep more of their shape.
 5. With a preview server running, `node art/title.mjs` from the project root photographs the title screen and packs it.
 

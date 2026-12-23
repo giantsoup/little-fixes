@@ -1,4 +1,7 @@
-/** Everything a player can repair, plus the LED holders used in lessons. */
+/**
+ * Everything a player can repair, plus the holders used in lessons. The winch is
+ * the stage curtain with nothing seated on its board.
+ */
 export const cast = [
   "practice",
   "pair",
@@ -17,6 +20,10 @@ export const cast = [
   "doorbell",
   "jukebox",
   "watch",
+  "dancer",
+  "train",
+  "curtain",
+  "winch",
 ] as const;
 export type Kind = (typeof cast)[number];
 
@@ -42,4 +49,8 @@ export const leads: Record<Kind, string[]> = {
   doorbell: ["bell", "clear", "light"],
   jukebox: ["coin", "anode", "cathode"],
   watch: ["sensor", "set", "lampK"],
+  dancer: ["turn", "motorA", "motorK"],
+  train: ["motorA", "motorK"],
+  curtain: ["close", "motorL", "motorR", "open"],
+  winch: ["motorL", "motorR"],
 };
