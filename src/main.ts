@@ -13,6 +13,7 @@ import {
   courseView,
   courseMenu,
   advanceLesson,
+  demonstrate,
   rewindLesson,
   robotStep,
 } from "./lessons";
@@ -301,6 +302,7 @@ function rest() {
   const { speed, at } = memory;
   memory = { ...live(), speed, at };
   slow = undefined;
+  trail.key = "";
   clock = 0;
   if (b.knob.start) b.knob.start = 0;
   if (b.sheet.ring) b.sheet.ring = 0;
@@ -909,7 +911,16 @@ function step(now: number) {
     shown = now;
     chart.paint();
   }
-  if (learning() && lessonEvent(s.course, b, res)) return update();
+  if (
+    learning() &&
+    lessonEvent(
+      s.course,
+      b,
+      res,
+      drag?.probe && drag.drag ? undefined : slow?.volts,
+    )
+  )
+    return update();
   const levels = glowOf(k, b, res, memory);
   if (levels.some((v, i) => Math.abs(v - was[i]) > 0.02)) draw();
   else if (Math.abs(turned() - drawn) > 1e-3) draw(true);
@@ -1822,6 +1833,7 @@ function togglePower() {
   }
 }
 function attach(t: "red" | "black", id: string) {
+  if (cast() === "train") slow = undefined;
   b[t] = id;
   if (learning()) s.course.hit = t;
   clearTools();
@@ -2301,12 +2313,8 @@ function action(act: string) {
     case "showLesson":
       if (!card) return;
       clearTools();
-      if (b.trip) b.power = true;
-      if (card.prime) {
-        card.prime();
-        bench(cast(), b, memory);
-      }
-      card.demo();
+      if (at(15) && card.chart) begin();
+      demonstrate(s, card, memory);
       rewired();
       c.shown = !card.controls?.includes("showLesson");
       beep();
@@ -2748,7 +2756,13 @@ document.addEventListener("pointerdown", (e) => {
   }
   if (pinch || fingers.size > 1) return;
   const btn = el.closest<HTMLElement>("[data-bin],[data-probe]");
-  if (btn?.dataset.probe) btn.setPointerCapture(e.pointerId);
+  if (btn?.dataset.probe) {
+    if (learning() && !probeStep()) {
+      fingers.delete(e.pointerId);
+      return;
+    }
+    btn.setPointerCapture(e.pointerId);
+  }
   const part =
     !btn && !tool && !learning() && !practice() && !compare()
       ? matchMid(q)

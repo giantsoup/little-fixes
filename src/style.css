@@ -1235,7 +1235,11 @@ input[type="number"] {
   --accent: #9b3520;
   --fill: #ffe6d7;
 }
-.feedback:is([data-feedback="pending"], [data-feedback="demo"]) {
+.feedback:is(
+  [data-feedback="pending"],
+  [data-feedback="demo"],
+  [data-feedback="ready"]
+) {
   --accent: #235b78;
   --fill: #e2eef5;
 }

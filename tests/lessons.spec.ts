@@ -395,3 +395,33 @@ test("drag meter leads from the meter and move a placed grip", async ({
   await expect(act("red")).toContainText("G6");
   await meter("OPEN");
 });
+
+test("voltage setup distinguishes a ready meter from a measured voltage", async ({
+  page: p,
+}) => {
+  const { run, meter, act, note } = bench(p);
+  await run("lessons", "lesson:5");
+  const black = act("black");
+  const box = (await black.boundingBox())!;
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x - 120, box.y + 30);
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.up();
+  await run("power");
+  await expect(act("advance")).toHaveCount(0);
+  await run("V", "power");
+  await note("Meter ready");
+  await meter("— —");
+  expect(await p.locator("#note").innerText()).not.toContain(
+    "Now the meter measures a difference",
+  );
+  await note("No reading yet");
+  await run(">");
+  await expect(act("advance")).toHaveCount(0);
+  await run("black", "@-");
+  await expect(act("advance")).toHaveCount(0);
+  await run("red", "@+");
+  await meter("5.00");
+  await expect(act("advance")).toBeVisible();
+});

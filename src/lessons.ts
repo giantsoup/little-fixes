@@ -17,9 +17,10 @@ import {
   enterStep,
   laterPages,
   lessonKind,
+  lessonEvent,
   setupBoard,
 } from "./advanced";
-import { bench, lively, status } from "./bench";
+import { bench, lively, status, tick, pace } from "./bench";
 import {
   chapters,
   lessonFor,
@@ -174,6 +175,7 @@ export type Card = {
   choice?: string;
   keepControls?: boolean;
   measure?: boolean;
+  meterSetup?: boolean;
   selectOption?: (v: string) => void;
   selectOhms?: (n: number) => void;
   controls?: string;
@@ -423,9 +425,10 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         why: "Our meter has two modes. <b>Continuity</b> asks whether two points have a direct path between them. The meter sends its own tiny test current, so we leave the board’s power off.",
         task: "On the yellow meter, tap Ω ))) to select continuity.",
         highlight: "C",
-        done: b.mode === "C",
+        meterSetup: true,
+        done: b.mode === "C" && !b.power,
         success:
-          "Now the meter is listening for a connection. A beep and CONNECTED mean a direct path. OL and OPEN mean there isn’t one.",
+          "No reading yet. Place both probes to test a path. A beep and CONNECTED mean a direct path. OL and OPEN mean there isn’t one.",
         demo: () => {
           b.mode = "C";
         },
@@ -455,7 +458,11 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         fail: misplaced("D6", "B6")
           ? "Keep black on B6 and put red two rows below it."
           : "",
-        done: b.black === "B6" && b.red === "D6" && connected("B6", "D6"),
+        done:
+          b.black === "B6" &&
+          b.red === "D6" &&
+          connected("B6", "D6") &&
+          r.continuity(b.red, b.black),
         strip: b.red === "D6" ? "D6" : "",
         success:
           "CONNECTED! In this model 0 Ω means almost no resistance. The beep confirms a metal path through the strip.",
@@ -470,7 +477,11 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         fail: misplaced("G6", "B6")
           ? "Leave black at B6 and move red across the center gap to G6."
           : "",
-        done: b.black === "B6" && b.red === "G6" && connected("B6", "G6"),
+        done:
+          b.black === "B6" &&
+          b.red === "G6" &&
+          connected("B6", "G6") &&
+          !r.continuity(b.red, b.black),
         success:
           "OL means open here. No continuous metal path crosses that gap. Silence and OPEN are useful information too.",
         demo: pair("B6", "G6"),
@@ -494,7 +505,8 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         done:
           [b.red, b.black].includes("F14") &&
           [b.red, b.black].includes("J14") &&
-          connected("F14", "J14"),
+          connected("F14", "J14") &&
+          r.continuity(b.red, b.black),
         success:
           "The meter beeps. Both holes touch one strip. This tells you about the path between those two tips only.",
         demo: pair("F14", "J14"),
@@ -640,9 +652,10 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         why: "<b>Voltage</b> measures the electrical push between two points. The supply marks one end 0 V as our reference. The other is 5 volts higher. No current needs to flow through a lamp for that difference to exist.",
         task: "Select V ⎓ on the meter, then turn the 5 V supply on.",
         highlight: b.mode === "C" ? "V" : "power",
+        meterSetup: true,
         done: b.mode === "V" && b.power,
         success:
-          "Now the meter measures a difference. The number it shows is the voltage at red minus the voltage at black.",
+          "No reading yet. The dashes mean the probes aren’t connected. Next, touch one probe to each supply terminal.",
         demo: () => {
           b.mode = "V";
           b.power = true;
@@ -659,7 +672,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
           : "",
         done: v(5) && b.black === "-" && b.red === "+",
         success:
-          "5.00 V. Red is 5 volts higher than black. You’ve measured the supply itself.",
+          "5.00 V. The meter subtracts black from red. Here that’s 5 V − 0 V.",
         demo: pair("-", "+"),
       },
       prediction(
@@ -739,7 +752,13 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         why: "The first bulb heated a thin wire and worked in either direction. This light is an <b>LED</b>, a light-emitting diode. Current leaves the supply at +5 V, goes in at LED +, comes out at LED − and returns to 0 V.",
         task: "Reverse the two LED leads. The bench switches off for each change and back on to test.",
         controls: swap,
-        done: r.ledMA === 0,
+        done:
+          b.power &&
+          r.ledMA === 0 &&
+          r.continuity("anode", "-") &&
+          r.continuity("cathode", "D7") &&
+          r.continuity("D2", "+") &&
+          b.parts.some((p) => p.id === "r" && p.a === "D2" && p.b === "D7"),
         success:
           "Dark, even with a complete loop. The LED blocks current in this direction in our model.",
         demo: () => flip(b),
@@ -964,7 +983,8 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         why: "The diagram doesn’t specify holes. We can rebuild the loop on the lower half of the board.",
         task: "Move the layout. Compare the light and the current with the first build.",
         controls: btn("showLesson", "Move to the other side", "dark wide"),
-        done: b.parts.some((p) => p.b === "J1"),
+        done:
+          b.parts.some((p) => p.b === "J1") && Math.abs(r.ledMA - 4.41) < 0.005,
         success:
           "Still 4.41 mA. The same parts connect in the same order, so the diagram stays the same.",
         demo: () => rearrange(b),
@@ -1047,9 +1067,11 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       result = predictionFeedback(choice, card.success);
     else
       result = feedback(
-        choice || isHole(c.hit) || card.targets?.includes(c.hit)
-          ? "correct"
-          : "complete",
+        card.meterSetup
+          ? "ready"
+          : choice || isHole(c.hit) || card.targets?.includes(c.hit)
+            ? "correct"
+            : "complete",
         card.success,
         choice,
       );
@@ -1139,6 +1161,52 @@ function reopen(s: State, step: number) {
   s.boards.lesson = board;
   return true;
 }
+/** Prime the actual circuit before demonstrating a transition. */
+export function demonstrate(s: State, card: Card, memory: Live) {
+  const b = s.boards.lesson;
+  if (b.trip) b.power = true;
+  b.trip = "";
+  if (card.prime) {
+    card.prime();
+    lessonEvent(
+      s.course,
+      b,
+      bench(lessonKind(s.course.lesson), b, memory, tick),
+    );
+  }
+  card.demo();
+}
+
+/** Back after a reload reconstructs completed steps without waiting on animation frames. */
+export function replayDemo(s: State, card: Card, memory: Live) {
+  demonstrate(s, card, memory);
+  const c = s.course,
+    b = s.boards.lesson,
+    k = lessonKind(c.lesson);
+  const sample = (dt: number) => bench(k, b, memory, dt);
+  let r = sample(tick);
+  lessonEvent(c, b, r);
+  if (c.lesson === 15 && b.knob.start && !c.hit) {
+    for (let i = 0; i < 60; i++) {
+      r = sample(0.1);
+      if (lessonEvent(c, b, r)) break;
+    }
+  }
+  if (c.lesson === 22 && card.measure) {
+    const n = Math.round(0.5 / pace(k));
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      r = sample(pace(k));
+      sum += r.voltage(b.red, b.black) ?? 0;
+    }
+    lessonEvent(c, b, r, sum / n);
+  }
+  if (r.trip) {
+    b.trip = r.trip;
+    b.power = false;
+    memory.coils = {};
+  }
+}
 /** Goes back a step, with its answer and its board as they were. */
 export function rewindLesson(s: State) {
   const { lesson, step } = s.course;
@@ -1154,13 +1222,7 @@ export function rewindLesson(s: State) {
       k = lessonKind(lesson),
       look = () => bench(k, b, memory, lively(k) ? 0.005 : 0),
       { card } = courseView(s, b, look());
-    if (b.trip) b.power = true;
-    if (card.prime) {
-      card.prime();
-      look();
-    }
-    card.demo();
-    b.trip = "";
+    replayDemo(s, card, memory);
     s.course.shown = true;
     if (s.course.step === step - 1) break;
     advanceLesson(s, false);

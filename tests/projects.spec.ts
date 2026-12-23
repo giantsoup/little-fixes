@@ -638,3 +638,42 @@ test("with everything repaired the shop runs together", async ({ page: p }) => {
   await run("finale");
   await expect(act("finale")).toHaveText("Run everything");
 });
+
+test("lesson 15 waits for charge even during a demonstration", async ({
+  page,
+}) => {
+  const { run, act } = await openStep(page, "alarm", 0);
+  await run("showLesson");
+  await expect(act("advance")).toHaveCount(0);
+  await expect(act("advance")).toBeVisible();
+  await run(
+    "advance",
+    "showLesson",
+    "advance",
+    "showLesson",
+    "advance",
+    "showLesson",
+  );
+  await expect(act("advance")).toHaveCount(0);
+  await expect(act("advance")).toBeVisible({ timeout: 9000 });
+});
+test("lesson 22 waits for the meter to average the pulses", async ({
+  page,
+}) => {
+  const b = await openStep(page, "train", 4);
+  const put = putting(page, b);
+  await put("black", "-");
+  await put("red", "J6");
+  await expect(b.act("advance")).toHaveCount(0);
+  await expect(b.act("advance")).toBeVisible();
+  await expect(page.locator("#screen")).toContainText(/3\.[1234]/);
+});
+test("lesson 23 rejects the right hand short and lets you retry", async ({
+  page,
+}) => {
+  const { run, act } = await openStep(page, "curtain", 4);
+  await run("try:tr", "try:br");
+  await expect(act("advance")).toHaveCount(0);
+  await run("try:br", "try:tr", "try:tl", "try:bl");
+  await expect(act("advance")).toBeVisible();
+});

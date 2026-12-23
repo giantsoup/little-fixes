@@ -1,4 +1,4 @@
-import { wakeAt } from "./bench";
+import { unlocked, wakeAt } from "./bench";
 import type { Kind } from "./cast";
 import type { Part, Result } from "./circuit";
 import { bridge, diagram } from "./diagrams";
@@ -188,7 +188,12 @@ export function enterStep(b: Board, lesson: number, step: number) {
 export const remembers = (c: Course, b: Board) =>
   c.lesson === 18 && c.step > 1 && !b.knob.clear && c.hit !== "clear";
 /** Things a running circuit does by itself that finish a step. */
-export function lessonEvent(c: Course, b: Board, r: Result) {
+export function lessonEvent(
+  c: Course,
+  b: Board,
+  r: Result,
+  meterVolts?: number,
+) {
   const v = r.voltage("wake", "-") ?? 0;
   const flag = (hit: string) => {
     if (c.hit === hit) return false;
@@ -212,10 +217,24 @@ export function lessonEvent(c: Course, b: Board, r: Result) {
     if (c.step === 2 && r.trip) return flag("kick");
     if (c.step === 5 && c.hit !== "calm") {
       if (b.knob.turn && (r.mA.motor ?? 0) > 20) c.hit = "spun";
-      else if (!b.knob.turn && c.hit === "spun") return flag("calm");
+      else if (!b.knob.turn && c.hit === "spun" && !r.trip && near(r.kick, 5.7))
+        return flag("calm");
     }
   }
-  if (c.lesson === 23 && c.step === 4 && r.trip && !c.shorted)
+  if (
+    c.lesson === 22 &&
+    c.step === 4 &&
+    meterVolts !== undefined &&
+    Math.abs(meterVolts - 3.25) < 0.15 &&
+    b.power &&
+    b.mode === "V" &&
+    b.black &&
+    b.red &&
+    r.continuity(b.black, "-") &&
+    r.continuity(b.red, "J6")
+  )
+    return flag("steady");
+  if (c.lesson === 23 && c.step === 4 && r.trip && !c.shorted && leftShort(b))
     return (c.shorted = true);
   // Saved with the page, so a reload knows whether the light was on.
   if (c.lesson === 18 && c.step === 2)
@@ -253,6 +272,9 @@ const work = (...lines: string[]) =>
     .map((l) => "<span>" + l + "</span>")
     .join("") +
   "</div>";
+const leftShort = (b: Board) =>
+  ["tl", "bl"].every((id) => b.parts.some((p) => p.id === id)) &&
+  !b.parts.some((p) => p.id === "tr" || p.id === "br");
 const near = (v: number | null, want: number) =>
   v !== null && Math.abs(v - want) < 0.006;
 
@@ -318,9 +340,14 @@ export function laterPages(
         : "",
   });
   /** A change made with the probes left in place, so the meter shows the figure we quote. */
-  const watching = (black: string, red: string, changed: boolean) => ({
+  const watching = (
+    black: string,
+    red: string,
+    expected: number,
+    changed: boolean,
+  ) => ({
     measure: true,
-    done: changed && reading(black, red),
+    done: changed && reading(black, red) && near(volts, expected),
     fail:
       changed && !reading(black, red)
         ? `Put the probes back to see it. Black on ${nameOf(black)}, red on ${nameOf(red)}.`
@@ -345,7 +372,7 @@ export function laterPages(
           task: "Add the blue branch between the same two points.",
           controls: btn("try:blue", "Add the blue branch", "dark wide"),
           act,
-          done: ma("blue") > 0,
+          done: ma("blue") > 0 && ma("amber") > 0,
           success:
             "Both light. Amber still gets 4.41 mA, exactly as before. Two paths side by side are called <b>parallel</b> branches.",
           demo: () => act("blue"),
@@ -413,9 +440,10 @@ export function laterPages(
           task: "On the meter, tap mA.",
           highlight: "A",
           meter: true,
+          meterSetup: true,
           done: b.mode === "A",
           success:
-            "In this setting the meter behaves like a piece of wire that counts. It measures milliamps.",
+            "No reading yet. In mA mode the meter must become part of the loop. First, make a gap with the power off.",
           demo: () => {
             b.mode = "A";
           },
@@ -448,7 +476,7 @@ export function laterPages(
             : c.hit && b.red && b.black && !bridged
               ? "The tips have to bridge the gap, one on column 11 and one on column 16."
               : "",
-          done: b.power && amps > 4 && bridged,
+          done: b.power && b.mode === "A" && near(amps, 4.41) && bridged,
           success:
             "4.41 mA, and the LED is lit. The current is running through the meter. A minus sign would only mean the probes are the other way round.",
           demo: () => {
@@ -469,7 +497,12 @@ export function laterPages(
           title: "Move the gap",
           why: "The jumper is back, and now the red supply wire is missing. That gap is at the very start of the loop.",
           task: "Put red on +5 V and black on D2.",
-          done: amps > 4 && !has("s"),
+          done:
+            b.power &&
+            b.mode === "A" &&
+            near(amps, 4.41) &&
+            !has("s") &&
+            (reading("D2", "+") || reading("+", "D2")),
           success:
             (r.meterMA < 0
               ? "−4.41 mA. The probes are the other way round, but it’s the same current. "
@@ -482,11 +515,13 @@ export function laterPages(
           title: "The famous mistake",
           why: "Nearly everyone does this once. In mA mode the meter is almost a plain wire. Across a supply, that’s a short circuit. Real meters have a <b>fuse</b> for this moment, and ours costs nothing to replace.",
           task: "Do it on purpose. Put red on +5 V and black on 0 V.",
-          done: c.shorted,
+          done:
+            c.shorted &&
+            b.mode === "A" &&
+            (reading("-", "+") || reading("+", "-")),
           success:
             "The fuse blew and stopped the current. Use V <b>across</b> two points, and mA <b>in</b> a gap. Go back to V when you’ve finished counting.",
           demo: () => {
-            c.shorted = true;
             pair("-", "+")();
             b.power = true;
           },
@@ -542,7 +577,7 @@ export function laterPages(
           task: "Swap the lower resistor for 2.2 kΩ.",
           diagram: work("Middle = 5 V × lower ÷ (upper + lower)"),
           ...swap("u", [1000, 2200]),
-          ...watching("-", "E7", part("u")?.ohms === 2200),
+          ...watching("-", "E7", 3.44, part("u")?.ohms === 2200),
           success:
             "5 × 2.2 ÷ (1 + 2.2) = 3.44 V. The larger resistor takes the larger share.",
           demo: () => {
@@ -573,7 +608,7 @@ export function laterPages(
           task: "Connect it between column 7 and column 13.",
           controls: btn("try:load", "Connect the gadget", "dark wide"),
           act: load,
-          ...watching("-", "E7", has("l")),
+          ...watching("-", "E7", 2.04, has("l")),
           success:
             "2.04 V. Side by side, 2.2 kΩ and 1 kΩ act like a single 688 Ω, so the lower share shrinks. This is called <b>loading</b>.",
           demo: () => {
@@ -590,7 +625,7 @@ export function laterPages(
             fit(b, "t", 330);
             fit(b, "u", 680);
           },
-          ...watching("-", "E7", part("t")?.ohms === 330),
+          ...watching("-", "E7", 2.75, part("t")?.ohms === 330),
           success:
             "2.75 V. Without the gadget this pair gives 3.37 V, so it sagged by 0.6 V. The last pair sagged by 1.4 V.",
           demo: () => {
@@ -625,7 +660,7 @@ export function laterPages(
           title: "The toll",
           why: "A <b>diode</b> lets current through one way only, toward the end with the stripe. It keeps a small toll for itself.",
           task: "Measure across it. Put red on E2 and black on E6.",
-          done: near(volts, 0.7),
+          done: reading("E6", "E2") && near(volts, 0.7),
           success:
             "0.70 V. The diode keeps about 0.7 V whenever current passes through it, so the rest of the circuit gets 4.3 V.",
           demo: pair("E6", "E2"),
@@ -644,7 +679,7 @@ export function laterPages(
           task: "Turn the diode around.",
           controls: btn("try:turn", "Turn the diode around", "dark wide"),
           act: turn,
-          ...watching("E6", "E2", backwards && ma("d") === 0),
+          ...watching("E6", "E2", 5, backwards && ma("d") === 0),
           success:
             "The current stopped. All 5 V now sits across the diode, which is holding it back.",
           demo: () => {
@@ -715,7 +750,7 @@ export function laterPages(
             "drift",
           ),
           keepControls: true,
-          done: is(0, -1),
+          done: is(0, -1) && near(r.ledMA, 4.64),
           success:
             "4.64 mA rather than 4.41. Both resistors would be sold as 680 Ω.",
           demo: set({ supply: 0, drift: -1 }),
@@ -738,7 +773,7 @@ export function laterPages(
           task: "Find the brightest combination.",
           controls: bothKnobs,
           keepControls: true,
-          done: is(1, -1),
+          done: is(1, -1) && near(r.ledMA, 5.03),
           success:
             "(5.25 − 2) ÷ 646 Ω = 5.03 mA. That’s the <b>worst case</b> on the bright side.",
           demo: set({ supply: 1, drift: -1 }),
@@ -749,7 +784,7 @@ export function laterPages(
           task: "Find the dimmest combination.",
           controls: bothKnobs,
           keepControls: true,
-          done: is(-1, 1),
+          done: is(-1, 1) && near(r.ledMA, 3.85),
           success:
             "(4.75 − 2) ÷ 714 Ω = 3.85 mA. Every circuit you build from these parts lands somewhere between 3.85 and 5.03 mA.",
           demo: set({ supply: -1, drift: 1 }),
@@ -782,7 +817,7 @@ export function laterPages(
           title: "It notices light",
           why: "The round part on the moth’s head is a <b>light sensor</b>. Its resistance falls as light rises. In this bright room it’s 1 kΩ, below a 10 kΩ partner.",
           task: "Measure the point between them. Black on 0 V, red on D7.",
-          done: near(volts, 0.4545),
+          done: reading("-", "D7") && near(volts, 0.4545),
           success:
             "0.45 V. It’s a divider, and a bright sensor has the small share. Light has become a voltage.",
           demo: pair("-", "D7"),
@@ -801,7 +836,7 @@ export function laterPages(
           task: "Shut the blind.",
           controls: blind,
           keepControls: true,
-          ...watching("-", "D7", b.knob.light === 2),
+          ...watching("-", "D7", 4.55, b.knob.light === 2),
           success:
             "4.55 V. Dark means high here. Swap the two parts around and dark would mean low.",
           demo: () => {
@@ -846,7 +881,7 @@ export function laterPages(
           task: "Turn the chime signal on.",
           controls: chime,
           keepControls: true,
-          done: on("signal"),
+          done: on("signal") && near(ma("lamp"), 21.5),
           success: "The lamp glows, but only at 21.5 mA. It wants 40 mA.",
           demo: set({ signal: 1 }),
         },
@@ -864,7 +899,10 @@ export function laterPages(
           why: "Less resistance pushes more current into the base.",
           task: "Swap the 10 kΩ for 2.2 kΩ.",
           ...swap("r", [10000, 2200]),
-          done: part("r")?.ohms === 2200 && !r.partly.length,
+          done:
+            part("r")?.ohms === 2200 &&
+            !r.partly.length &&
+            near(ma("lamp"), 40),
           success:
             "40 mA. The base takes 1.95 mA, so a small signal is steering a current 20 times larger.",
           demo: () => {
@@ -886,7 +924,7 @@ export function laterPages(
           task: "Turn the chime signal off.",
           controls: chime,
           keepControls: true,
-          done: !on("signal"),
+          done: b.power && !on("signal") && near(ma("lamp"), 0),
           success:
             "Off completely. The transistor opened the loop on the 0 V side.",
           demo: set({ signal: 0 }),
@@ -924,7 +962,6 @@ export function laterPages(
             "It rose quickly, then slower and slower. The fuller it gets, the less push is left to fill it.",
           demo: () => {
             b.knob.start = 1;
-            c.hit = "full";
           },
         },
         quiz(
@@ -956,7 +993,6 @@ export function laterPages(
             "About 4.8 seconds. 47 kΩ × 100 µF is 4.7, and the last bit is the climb to 3.2 V.",
           demo: () => {
             b.knob.start = 1;
-            c.hit = "slow";
           },
         },
         quiz(
@@ -1031,7 +1067,6 @@ export function laterPages(
             "It ticks! The chip fills the capacitor to 3.33 V, empties it to 1.67 V, and starts again. The LED shows which half it’s in.",
           demo: () => {
             power();
-            c.hit = "tick";
           },
         },
         prediction(
@@ -1093,7 +1128,7 @@ export function laterPages(
           why: "To a logic chip, near 5 V means <b>yes</b> and near 0 V means <b>no</b>. An <b>AND</b> gate says yes only if both its inputs do. Its inputs here are two keys.",
           task: "Get the jar to open.",
           controls: keys,
-          done: on("keyA") && on("keyB"),
+          done: on("keyA") && on("keyB") && unlocked(r),
           success:
             "Yes and yes makes yes, so the lock opens. Any other pair leaves it shut.",
           demo: set({ keyA: 1, keyB: 1 }),
@@ -1121,7 +1156,8 @@ export function laterPages(
           task: "Hold key A only, and remove the pull-down.",
           controls: keys + btn("try:out", "Remove the pull-down", "dark wide"),
           act: () => drop("pb"),
-          done: !has("pb") && on("keyA") && !on("keyB"),
+          done:
+            !has("pb") && on("keyA") && !on("keyB") && r.undecided.length > 0,
           success:
             "The lock flickers open and shut. Nothing is broken. The chip is guessing.",
           demo: () => {
@@ -1135,7 +1171,7 @@ export function laterPages(
           task: "Put the pull-down back.",
           controls: btn("try:in", "Fit 10 kΩ to 0 V", "dark wide"),
           act: () => b.parts.push(edge("pb", "J6", "Q9", 10000)),
-          done: has("pb"),
+          done: b.power && has("pb") && !r.undecided.length && !unlocked(r),
           success:
             "Locked, and it stays locked. Give every input something to listen to when nobody is pressing.",
           demo: () => {
@@ -1238,7 +1274,11 @@ export function laterPages(
         ...text,
         measure: true,
         highlight: b.black === "-" ? "red" : "black",
-        done: tested(column),
+        done:
+          tested(column) &&
+          b.mode === "V" &&
+          b.power &&
+          (column === 13 ? volts === null : near(volts, 5)),
         fail:
           c.hit && b.red && b.black && !tested(column)
             ? `Black stays on 0 V. Red goes to column ${column}.`
@@ -1291,9 +1331,9 @@ export function laterPages(
           task: "Look closely, then tap the end that missed.",
           tap: (id) => {
             c.hit = id;
-            if (/^[A-E]12$/.test(id)) part("w6")!.b = "C13";
+            if (id === part("w6")?.b) part("w6")!.b = "C13";
           },
-          done: part("w6")?.b === "C13",
+          done: part("w6")?.b === "C13" && near(r.voltage("D17", "-"), 5),
           fail: c.hit
             ? "Follow the jumper that starts at C11. Which hole does its other end sit in?"
             : "",
@@ -1331,7 +1371,10 @@ export function laterPages(
           why: "A larger partner takes more of the voltage, so evening moves down.",
           task: "Fit 22 kΩ. Then measure with black on 0 V and red on D7.",
           ...swap("r", [10000, 22000]),
-          done: part("r")?.ohms === 22000 && near(volts, 0.926),
+          done:
+            part("r")?.ohms === 22000 &&
+            reading("-", "D7") &&
+            near(volts, 0.926),
           success: "0.93 V. That’s a clear no.",
           demo: () => {
             fit(b, "r", 22000);
@@ -1351,7 +1394,7 @@ export function laterPages(
             ],
             "light",
           ),
-          ...watching("-", "D7", b.knob.light === 2),
+          ...watching("-", "D7", 4.1, b.knob.light === 2),
           success:
             "4.10 V, comfortably above 3.5. This block now works at both ends.",
           demo: () => {
@@ -1401,7 +1444,7 @@ export function laterPages(
           why: "Inside is a <b>coil</b>, a long wire wound round and round. Current through it makes a magnet, and the magnet turns the shaft. This coil’s wire adds up to 100 Ω.",
           task: "Turn the signal on.",
           controls: turn,
-          done: on("turn"),
+          done: on("turn") && ma("motor") > 20,
           success:
             "She spins. The transistor keeps 0.2 V of the 5 V, so the motor takes 4.8 V ÷ 100 Ω = 48 mA.",
           demo: set({ turn: 1 }),
@@ -1425,7 +1468,6 @@ export function laterPages(
           prime: set({ turn: 1 }),
           demo: () => {
             set({ turn: 0 })();
-            c.hit = "kick";
           },
         },
         quiz(
@@ -1460,7 +1502,6 @@ export function laterPages(
           prime: set({ turn: 1 }),
           demo: () => {
             set({ turn: 0 })();
-            c.hit = "calm";
           },
         },
         quiz(
@@ -1543,8 +1584,8 @@ export function laterPages(
           ...probe("-", "J6"),
           title: "What a meter sees",
           why: "Pin 3 jumps between 0 V and 4.9 V. A meter is as slow as a train.",
-          task: "Measure pin 3. Black on 0 V, red on J6.",
-          done: reading("-", "J6"),
+          task: "Measure pin 3. Black on 0 V, red on J6. Wait for the reading to settle.",
+          done: reading("-", "J6") && volts !== null && c.hit === "steady",
           success:
             "It settles near 3.2 V, about 67% of 4.9 V. A steady reading can hide a very busy wire, which is why the chart is useful.",
           demo: pair("-", "J6"),
@@ -1625,7 +1666,7 @@ export function laterPages(
           task: "Swap the motor’s two leads.",
           controls: btn("try:swap", "Swap the leads", "dark wide"),
           act: turnOver,
-          done: part("ml")?.b === "A12",
+          done: part("ml")?.b === "A12" && motor < -40,
           success:
             "The curtain closes. Same supply and same motor, with the current going through it the other way.",
           demo: turnOver,
@@ -1675,12 +1716,14 @@ export function laterPages(
           diagram: bridge(shut),
           controls: toggles,
           act: flick,
-          done: c.shorted,
+          done: c.shorted && leftShort(b),
+          fail: b.trip
+            ? "Open the other switches, then close only top left and bottom left."
+            : "",
           success:
             "The supply tripped. The current went straight down one side without passing the motor. This is <b>shoot-through</b>, and in a bigger machine it destroys both switches.",
           demo: () => {
             only("tl", "bl");
-            c.shorted = true;
           },
         },
         quiz(

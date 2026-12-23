@@ -13,10 +13,18 @@ import {
   courseView,
   advanceLesson,
   rewindLesson,
+  replayDemo,
+  demonstrate,
   setupLesson,
 } from "../src/lessons";
 import { onward } from "../src/onward";
-import { afterLesson, lessonKind, opened, remembers } from "../src/advanced";
+import {
+  afterLesson,
+  lessonKind,
+  lessonEvent,
+  opened,
+  remembers,
+} from "../src/advanced";
 import { bench, lively } from "../src/bench";
 import { live } from "../src/circuit";
 import { lessonFor, projects } from "../src/jobs";
@@ -132,15 +140,15 @@ test("every quiz shows the choice and a retry hint, then confirms a correction",
       if (card.options && !card.prediction) {
         quizzes++;
         const right = s.course.guess;
-        const wrong = right === "0" ? "1" : "0";
-        s.course.guess = wrong;
-        const retry = view();
-        assert.match(retry.html, /data-feedback="retry"/);
-        assert.ok(retry.card.fail);
-        assert.ok(
-          retry.html.includes("<b>" + card.options[Number(wrong)] + "</b>"),
-        );
-        assert.doesNotMatch(retry.html, /data-act="advance"/);
+        for (const [index, option] of card.options.entries()) {
+          if (String(index) === right) continue;
+          s.course.guess = String(index);
+          const retry = view();
+          assert.match(retry.html, /data-feedback="retry"/);
+          assert.ok(retry.card.fail);
+          assert.ok(retry.html.includes("<b>" + option + "</b>"));
+          assert.doesNotMatch(retry.html, /data-act="advance"/);
+        }
         s.course.guess = right;
         const result = view();
         assert.match(result.html, /data-feedback="correct"/);
@@ -170,14 +178,18 @@ test("lessons 8 to 23 can be finished step by step, and saved at every one", () 
       assert.equal(card.done, false, where + " starts finished");
       if (card.options && !card.prediction) {
         quizzes++;
-        card.demo();
+        replayDemo(s, card, memory);
         const right = s.course.guess;
-        s.course.guess = right === "0" ? "1" : "0";
-        const retry = running(s, memory);
-        assert.ok(retry.card.fail, where + " needs a hint");
-        assert.match(retry.html, /data-feedback="retry"/);
+        for (const index of card.options.keys()) {
+          if (String(index) === right) continue;
+          s.course.guess = String(index);
+          const retry = running(s, memory);
+          assert.ok(retry.card.fail, where + " needs a hint");
+          assert.match(retry.html, /data-feedback="retry"/);
+          assert.doesNotMatch(retry.html, /data-act="advance"/);
+        }
         s.course.guess = right;
-      } else card.demo();
+      } else replayDemo(s, card, memory);
       s = checked(structuredClone(s));
       const { card: after, last, html } = running(s, memory);
       assert.ok(after.done, `${where}: ${after.title}`);
@@ -233,7 +245,7 @@ test("every lesson can be stepped back through and picked up where it was", () =
           assert.deepEqual(s.boards.lesson, board, where);
         }
         const { card } = running(s, memory);
-        card.demo();
+        replayDemo(s, card, memory);
         const { last, html } = running(s, memory);
         // Every button says where it leads.
         assert.doesNotMatch(html, />Next<|undefined/, where);
@@ -260,4 +272,103 @@ test("a project opens only after its lesson and the repair before it", () => {
   assert.equal(afterLesson(s, 9), "lantern");
   s.done.push("lantern");
   assert.equal(afterLesson(s, 8), lessonFor("music"));
+});
+
+test("all lesson measurements require both probes and the right meter state", () => {
+  const failures: string[] = [];
+  const audited = new Set<number>();
+  for (let l = 1; l <= 23; l++) {
+    const s = fresh();
+    setupLesson(s, l);
+    const memory = live();
+    for (let i = 0; i < 12; i++) {
+      const { card, last } = running(s, memory);
+      replayDemo(s, card, memory);
+      const b = s.boards.lesson;
+      if (
+        card.measure ||
+        ([3, 4, 5].includes(l) && b.red && b.black && !card.options)
+      ) {
+        audited.add(l);
+        const reject = (label: string, patch: Partial<typeof b>) => {
+          const copy = structuredClone(s);
+          Object.assign(copy.boards.lesson, patch);
+          const view = running(copy);
+          if (view.card.done || view.html.includes('data-act="advance"'))
+            failures.push(l + " " + card.title + " " + label);
+        };
+        reject("missing black", { black: "" });
+        reject("missing red", { red: "" });
+        reject("same point", { red: b.black });
+        reject("wrong mode", { mode: b.mode === "V" ? "C" : "V" });
+        if (!(l === 9 && i === 5)) reject("wrong power", { power: !b.power });
+      }
+      if (last) break;
+      advanceLesson(s, false);
+    }
+  }
+  assert.deepEqual([...audited], [3, 4, 5, 6, 9, 10, 11, 13, 19, 20, 22]);
+  assert.deepEqual(failures, []);
+});
+
+test("a powered result needs a working circuit, even with the requested controls set", () => {
+  const cases = new Map([
+    [4, [6]],
+    [6, [0, 1]],
+    [7, [4]],
+    [8, [0, 2, 3]],
+    [12, [0, 2, 3]],
+    [14, [0, 2, 4]],
+    [17, [0, 3, 4]],
+    [19, [5]],
+    [21, [0]],
+    [23, [0, 1, 2]],
+  ]);
+  const failures: string[] = [];
+  for (const [l, steps] of cases) {
+    const s = fresh(),
+      memory = live();
+    setupLesson(s, l);
+    for (let i = 0; i <= Math.max(...steps); i++) {
+      const { card } = running(s, memory);
+      replayDemo(s, card, memory);
+      if (steps.includes(i)) {
+        const copy = structuredClone(s);
+        copy.boards.lesson.power = false;
+        if (running(copy).card.done) failures.push(l + " " + card.title);
+      }
+      advanceLesson(s, false);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("the missed jumper must be identified at its plug", () => {
+  const s = fresh();
+  setupLesson(s, 19);
+  s.course.step = 5;
+  running(s).card.tap!("A12");
+  assert.equal(running(s).card.done, false);
+  running(s).card.tap!("C12");
+  assert.equal(running(s).card.done, true);
+});
+
+test("the motor demonstration needs a real protected shutdown", () => {
+  const s = fresh(),
+    memory = live();
+  setupLesson(s, 21);
+  for (let step = 0; step < 5; step++) {
+    replayDemo(s, running(s, memory).card, memory);
+    advanceLesson(s, false);
+  }
+  const b = s.boards.lesson;
+  const { card } = running(s, memory);
+  demonstrate(s, card, memory);
+  const idle = bench("dancer", b, live(), 0.005);
+  lessonEvent(s.course, b, idle);
+  assert.equal(courseView(s, b, idle).card.done, false);
+  const stop = bench("dancer", b, memory, 0.005);
+  assert.equal(stop.kick, 5.7);
+  lessonEvent(s.course, b, stop);
+  assert.equal(courseView(s, b, stop).card.done, true);
 });

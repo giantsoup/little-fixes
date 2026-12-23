@@ -105,6 +105,7 @@ export const escape = (x: string) =>
 const outcomes = {
   correct: ["Check", "Correct!"],
   complete: ["Check", "Step complete"],
+  ready: ["Eye", "Meter ready"],
   retry: ["X", "Try again"],
   demo: ["BookOpen", "Demonstration"],
   pending: ["Eye", "Prediction saved"],
