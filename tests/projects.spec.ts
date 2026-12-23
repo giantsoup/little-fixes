@@ -418,6 +418,15 @@ test("lesson 9 recovers from a trip on any metering step", async ({
   await expect(b.act("advance")).toBeVisible();
 });
 
+test("lesson 9's fuse demonstration shows on the meter", async ({
+  page: p,
+}) => {
+  const b = await openStep(p, "lantern", 5);
+  await b.run("showLesson");
+  await expect(p.locator("body")).toContainText("FUSE");
+  await expect(b.act("advance")).toBeVisible();
+});
+
 test("a changed divider only counts with the meter on it", async ({
   page: p,
 }) => {
@@ -445,11 +454,24 @@ test("lesson 18 keeps its light on until clear is pressed", async ({
   await note.getByText("Stay on").tap();
   await run("advance", "knob:bell=0");
   await on();
+  const again = async () => {
+    await p.reload();
+    await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  };
+  await again();
+  await on();
+  // Really clearing it is remembered too.
+  await openStep(p, "doorbell", 2);
+  await run("knob:clear=1", "knob:bell=0", "knob:clear=0");
+  await off();
+  await again();
+  await off();
+  await run("knob:bell=1", "knob:bell=0");
+  await on();
   await run("advance");
   await expect(note).toContainText("And forgets");
   await on();
-  await p.reload();
-  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  await again();
   await on();
   await run("knob:clear=1");
   await off();

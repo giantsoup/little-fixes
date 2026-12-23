@@ -153,7 +153,7 @@ export function enterStep(b: Board, lesson: number, step: number) {
 }
 /** Lesson 18 leaves its light on between steps, and a fresh circuit forgets. */
 export const remembers = (c: Course, b: Board) =>
-  c.lesson === 18 && c.step > 2 && !b.knob.clear;
+  c.lesson === 18 && c.step > 1 && !b.knob.clear && c.hit !== "clear";
 /** Things a running circuit does by itself that finish a step. */
 export function lessonEvent(c: Course, b: Board, r: Result) {
   const v = r.voltage("wake", "-") ?? 0;
@@ -442,7 +442,8 @@ export function laterPages(
             "The fuse blew and stopped the current. Use V <b>across</b> two points, and mA <b>in</b> a gap. Go back to V when you’ve finished counting.",
           demo: () => {
             c.shorted = true;
-            b.power = false;
+            pair("-", "+")();
+            b.power = true;
           },
         },
         quiz(

@@ -2030,6 +2030,8 @@ function action(act: string) {
         begin();
       } else {
         b.knob[name] = Number(to);
+        // Lesson 18 has to know whether its light was cleared.
+        if (learning() && Number(to)) c.hit = name === "clear" ? name : "";
         beep(Number(to) ? 520 : 380, 0.06);
       }
       break;
@@ -2313,10 +2315,10 @@ function action(act: string) {
       if (b.power) return toast("Switch off before undoing wiring.");
       if (!undo.length) return toast("No wiring changes to undo.");
       twenty = [];
-      const { blame, sheet } = b;
+      const { blame, sheet, guess, hint } = b;
       b = s.boards[s.job] = undo.pop()!;
       // Undo takes back wiring, not guesses about the haunting or planned tests.
-      b.blame = blame;
+      Object.assign(b, { blame, guess, hint });
       for (const key of new Set([
         ...Object.keys(b.sheet),
         ...Object.keys(sheet),

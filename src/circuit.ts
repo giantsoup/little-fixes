@@ -555,7 +555,9 @@ export function solve(
   }
   for (const d of chips)
     if (Math.abs(mA[d.id] ?? 0) > 40)
-      return off("Chip output overload. It needs a resistor.");
+      return off(
+        "Chip output overload. It needs a resistor, or it’s joined to something that fights it.",
+      );
   const supplyMA = total.get(rig.reverse ? minus : plus) ?? 0;
   if (supplyMA > 100 + 1e-9) return off("Supply overload above 100 mA.");
   for (const p of parts)
