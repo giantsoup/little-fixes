@@ -1582,6 +1582,26 @@ main:not(.course) .feedback {
   padding: 6px 5px;
   font-size: 0.94em;
 }
+#note .owlGuide {
+  padding: 10px 12px;
+  background: #dceddb;
+  color: #163f35;
+  border-left: 4px solid #20644d;
+  border-radius: 5px;
+  line-height: 1.4;
+}
+.owlTest {
+  display: grid;
+  gap: 8px;
+}
+.sheet tr[aria-current="step"] {
+  background: #20644d1c;
+}
+.owlGuide b {
+  display: block;
+  font-size: 1.15em;
+  margin-bottom: 3px;
+}
 .sheet {
   width: 100%;
   border-collapse: collapse;

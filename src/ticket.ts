@@ -1,6 +1,15 @@
 import type { Kind } from "./cast";
 import type { Board, State } from "./game";
-import { charted, filled, proven, sheets, spec, works } from "./bench";
+import type { Result } from "./circuit";
+import {
+  charted,
+  filled,
+  owlDrops,
+  proven,
+  sheets,
+  spec,
+  works,
+} from "./bench";
 import { diagram, hasDiagram, pinout } from "./diagrams";
 import { fixtures, jukeFaults, projects, type Project } from "./jobs";
 import { btn, escape, feedback, ib, knobs, predictionFeedback } from "./ui";
@@ -31,13 +40,12 @@ export const pages: Partial<Record<Kind, Page>> = {
     brief:
       "Give each eye 4–5 mA. Each one should stay lit when you unplug the other. Amber uses 2 V and blue uses 3 V.",
     predict: {
-      ask: "Unplug amber as the owl is now. What will blue do?",
+      ask: "On the original board, what happens to blue when you unplug amber?",
       options: ["Light up", "Stay dark"],
       answer: "Light up",
       known: seen("blueAlone"),
-      why: "Both eyes share one resistor. Amber holds that shared point at 2 V, and blue needs 3 V.",
+      why: "On the original board, both eyes shared one resistor. Amber held that shared point at 2 V, and blue needs 3 V.",
     },
-    how: "Put the probes on either side of an eye’s resistor. The sheet divides the volts by the ohms. Then unplug each eye in turn.",
     hints: [
       "Trace both eyes back to +5 V. How many resistors do they pass?",
       "Each eye needs a resistor of its own. For blue, 5 V − 3 V leaves 2 V. Divide by 0.0045 A.",
@@ -505,7 +513,7 @@ function controls(k: Kind, b: Board, twenty: number[]) {
 
 const tick = (ok: boolean) =>
   `<i class="mark ${ok ? "ok" : "no"}">${ok ? "✓" : "✗"}</i>`;
-function sheet(k: Kind, b: Board, news: string[]) {
+function sheet(k: Kind, b: Board, news: string[], active?: string) {
   if (k === "watch") return watchSheet(b);
   let comment = "";
   const rows = sheets[k]!.map(({ key, label, goal, unit, ok, miss }) => {
@@ -525,7 +533,7 @@ function sheet(k: Kind, b: Board, news: string[]) {
     const value = !unit ? "" : withUnit(v?.toFixed(digits).replace("-", "−"));
     const wants =
       goal && (times ? goal : goal === "measure it" ? goal : withUnit(goal));
-    return `<tr class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${!known ? "" : v && Number(times) < 4 && v < Number(times) ? '<i class="mark half" title="More to go">✓</i>' : tick(ok(v))}</td></tr>`;
+    return `<tr${active === key ? ' aria-current="step"' : ""} class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${!known ? "" : v && Number(times) < 4 && v < Number(times) ? '<i class="mark half" title="More to go">✓</i>' : tick(ok(v))}</td></tr>`;
   }).join("");
   const { total, lamp, other } = b.sheet;
   if (k === "lantern" && total > 5 && lamp)
@@ -562,7 +570,103 @@ function payoff(k: Kind, b: Board) {
   return "Every line on the sheet passes.";
 }
 
+/** Follow the player's wiring and completed tests, in either test order. */
+export function owlGuide(b: Board, r: Result) {
+  const rows = sheets.owl!;
+  const pending = rows.findIndex(
+    ({ key, ok }) => b.sheet[key] === undefined || !ok(b.sheet[key]),
+  );
+  const titles = [
+    "Light both eyes",
+    "Measure amber",
+    "Measure blue",
+    "Test blue alone",
+    "Test amber alone",
+    "Finish the repair",
+  ];
+  const step = works("owl", b) ? 1 : pending < 0 ? 6 : pending + 2;
+  const guide = (text: string, targets: string[] = []) => ({
+    step,
+    title: titles[step - 1],
+    text,
+    targets,
+    row: rows[step - 2]?.key,
+  });
+  if (b.trip) return guide(b.trip);
+  if (step === 1) {
+    if (b.out)
+      return guide(
+        `Tap Plug in ${b.out}. Turn off the power before changing the wiring.`,
+      );
+    if (b.power)
+      return guide(
+        "Check the currents below the board. Each eye needs 4–5 mA. Turn off the power to change the wiring.",
+      );
+    return guide(
+      "Give each eye its own resistor and a path back to 0 V. Aim for 4–5 mA each. Need help? Open a hint below.",
+    );
+  }
+  if (b.out)
+    return guide(
+      `Tap Plug in ${b.out}. ` +
+        (step === 6
+          ? "Both eyes must be lit to stamp the ticket."
+          : step <= 3
+            ? "Measure with both eyes connected."
+            : "Reconnect both eyes before the next test."),
+    );
+  if (step <= 3 && b.mode !== "V")
+    return guide(
+      "Select V on the meter. The sheet divides the voltage across the resistor by its resistance to find the current.",
+    );
+  if (!b.power)
+    return guide("Turn on the 5 V supply with both eyes connected.");
+  if (step === 6)
+    return guide(
+      "It works! All four checks passed. Tap Stamp ticket to finish.",
+    );
+  if (step <= 3) {
+    const eye = step === 2 ? "amber" : "blue";
+    const group = owlDrops(b, r, eye)[0];
+    if (!group)
+      return guide(
+        `Measure the voltage across the resistors in the ${eye} path with both eyes plugged in.`,
+      );
+    const [p] = group;
+    // Prefer open holes on the same strips, even when the resistor is reversed.
+    const hole = (id: string) =>
+      [...(id[0] <= "E" ? "EDCBA" : "FGHIJ")]
+        .map((row) => row + id.slice(1))
+        .find((h) => !b.parts.some((part) => part.a === h || part.b === h)) ??
+      id;
+    const [hot, cold] =
+      (r.voltage(p.a, p.b) ?? 0) >= 0 ? [p.a, p.b] : [p.b, p.a];
+    const red = hole(hot),
+      black = hole(cold);
+    const part =
+      group.length === 1 ? `${p.ohms} Ω resistor` : "parallel resistors";
+    const expected = `Expect ${Math.abs(r.voltage(hot, cold)!).toFixed(2)} V across the ${part}. The sheet converts that to ${r.mA[eye].toFixed(2)} mA.`;
+    if (b.red && r.continuity(b.red, hot))
+      return guide(`Leave red in place. Drag black to ${black}. ${expected}`, [
+        black,
+      ]);
+    if (b.black && r.continuity(b.black, cold))
+      return guide(`Leave black in place. Drag red to ${red}. ${expected}`, [
+        red,
+      ]);
+    return guide(`Drag red to ${red} and black to ${black}. ${expected}`, [
+      red,
+      black,
+    ]);
+  }
+  const [remove, keep] = step === 4 ? ["amber", "blue"] : ["blue", "amber"];
+  return guide(
+    `Tap Unplug ${remove}. The ${keep} eye should stay lit at 4–5 mA. The sheet records this automatically.`,
+  );
+}
+
 export type Extras = {
+  owl?: ReturnType<typeof owlGuide>;
   schem: boolean;
   legs: boolean;
   twenty: number[];
@@ -585,16 +689,27 @@ export function ticket(s: State, b: Board, x: Extras) {
   html += lab
     ? "<p>Experiment on this copy. Your stamped repair stays safe.</p>"
     : `<p class="quote">“${page.quote}”</p><p>${page.brief}</p>`;
+  const guide = x.owl
+    ? `<div class="owlGuide small" role="status"><span class="eyebrow">Step ${x.owl.step} of 6</span><b>${x.owl.title}</b>${escape(x.owl.text)}</div>`
+    : "";
   if (repaired)
     html +=
-      feedback("complete", payoff(k, b)).replace("Step complete", "It works!") +
+      (guide ||
+        feedback("complete", payoff(k, b)).replace(
+          "Step complete",
+          "It works!",
+        )) +
       btn(
         "stamp",
         b.sheet.gold ? "Gold stamp" : "Stamp ticket",
         "orange wide",
         "Check",
       );
-  html += controls(k, b, x.twenty);
+  const buttons = controls(k, b, x.twenty);
+  html +=
+    guide && !repaired
+      ? `<div class="owlTest">${guide}${buttons}</div>`
+      : buttons;
   if (chart)
     html +=
       '<div id="chart"></div>' +
@@ -602,14 +717,14 @@ export function ticket(s: State, b: Board, x: Extras) {
         ? `<div class="row knobs">${btn("holdChart", x.held ? "Run the chart" : "Hold the chart", x.held ? "dark" : "soft")}${btn("useMarks", "Record A to B · " + x.gap, "soft")}</div>`
         : "");
   if (!lab) {
-    html += sheet(k, b, x.news);
+    html += sheet(k, b, x.news, x.owl?.row);
     if (page.how && !filled(k, b)) html += `<p class="small">${page.how}</p>`;
     if (!repaired && b.power && filled(k, b) && !b.out && !b.knob.reverse) {
       const why = works(k, b);
       if (why)
         html += feedback("retry", why).replace("Try again", "Not quite yet");
     }
-    if (predict) {
+    if (predict && (k !== "owl" || x.owl?.step === 1)) {
       const known = predict.known(b);
       if (b.guess)
         html += predictionFeedback(

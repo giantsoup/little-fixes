@@ -82,7 +82,7 @@ import {
 } from "./jobs";
 import { lessonEvent, lessonKind, opened, remembers, upNext } from "./advanced";
 import { recorder } from "./chart";
-import { pages, ticket, titleOf } from "./ticket";
+import { owlGuide, pages, ticket, titleOf } from "./ticket";
 import { titles } from "./lessons";
 import { btn, ib, icon, sample, note, escape, ohm, binName, css } from "./ui";
 import { scene } from "./scene";
@@ -181,7 +181,8 @@ const group = (id: string) =>
       : (id[0] < "F" ? "T" : "B") + id.slice(1);
 const partAt = (id: string) => b.parts.find((p) => p.a === id || p.b === id);
 const selectedPart = () => b.parts.find((p) => p.id === selected);
-let lessonView: ReturnType<typeof courseView> | undefined,
+let owlStep: ReturnType<typeof owlGuide> | undefined,
+  lessonView: ReturnType<typeof courseView> | undefined,
   backup: State | undefined;
 const learning = () => s.job === "lesson";
 const at = (l: number, step?: number) =>
@@ -723,6 +724,7 @@ function update(persist = true) {
       s.step = 3;
     if (s.step === 3 && res.ledMA > 0.1) s.step = 4;
   }
+  owlStep = s.job === "owl" ? owlGuide(b, res) : undefined;
   lessonView = learning() ? courseView(s, b, res, memory) : undefined;
   main.className =
     (s.shelf ? "shop " : "") +
@@ -760,11 +762,13 @@ function update(persist = true) {
   notebook.classList.toggle("sheeted", sheeted());
   notebook.dataset.job =
     learning() && s.course.lesson < 8 && !at(4) ? "lesson" : k;
+  const oldGuide = notebook.querySelector(".owlGuide")?.textContent;
   const previous = notebook.querySelector(".feedback")?.textContent;
   notebook.innerHTML =
     lessonView?.html ??
     (sheeted() && !s.collapsed
       ? ticket(s, b, {
+          owl: owlStep,
           schem: showDiagram,
           legs: showLegs,
           twenty,
@@ -801,9 +805,12 @@ function update(persist = true) {
           { duration: 230, easing: "ease-out" },
         );
   }
-  notebook
-    .querySelector("tr.fresh")
-    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const guideChanged =
+    notebook.querySelector(".owlGuide")?.textContent !== oldGuide;
+  if (!s.shelf && (!owlStep || guideChanged))
+    notebook
+      .querySelector(owlStep ? '.owlTest, [data-act="stamp"]' : "tr.fresh")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   layout();
   if (persist) save();
   run();
@@ -1130,7 +1137,7 @@ function simpleSize(k: Kind) {
 const spotAt = (x: number, y: number) =>
   `left:${50 + (x / 45) * 100}%;top:${50 + (y / boardTall(cast())) * 100}%`;
 function markers() {
-  let targets: string[] = lessonView?.card.targets ?? [];
+  let targets: string[] = lessonView?.card.targets ?? owlStep?.targets ?? [];
   if (practice())
     targets = [
       ["E11"],

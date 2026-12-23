@@ -179,6 +179,56 @@ test("owl: one eye starves the other, and each eye then stands alone", () => {
   near(r.mA.blue, 4.26);
 });
 
+test("owl: two parallel 1 kΩ resistors carry 4 mA together, not 2 mA", () => {
+  const b = board("owl");
+  b.parts = rewire(
+    "owl",
+    fixes.owl(),
+    ["m"],
+    [edge("x", "B2", "B11", 1000), edge("y", "C11", "C2", 1000)],
+  );
+  b.power = true;
+  assert.equal(works("owl", b), "");
+  const read = (out: string, red = "", black = "") => {
+    Object.assign(b, { out, red, black });
+    return observe("owl", b, bench("owl", b));
+  };
+  read("amber");
+  read("blue");
+  assert.deepEqual(read("", "E6", "E2"), ["amber"]);
+  assert.deepEqual(read("", "E6", "E11"), []);
+  assert.equal(proven("owl", b), false);
+  assert.deepEqual(read("", "E2", "E11"), ["blue"]);
+  near(b.sheet.blue, 4);
+  assert.equal(proven("owl", b), true);
+});
+
+test("owl: matching current in the other branch cannot fill both rows", () => {
+  const b = board("owl");
+  b.parts = rewire(
+    "owl",
+    fixes.owl(),
+    ["m", "n"],
+    [
+      // Three 235 Ω sections in series give amber 705 Ω.
+      edge("a1", "B2", "B10", 470),
+      edge("a2", "C2", "C10", 470),
+      edge("a3", "D10", "D15", 470),
+      edge("a4", "E10", "E15", 470),
+      edge("a5", "B15", "B6", 470),
+      edge("a6", "C15", "C6", 470),
+      edge("b1", "D2", "D11", 470),
+    ],
+  );
+  b.power = true;
+  b.red = "E2";
+  b.black = "E11";
+  const r = bench("owl", b);
+  near(r.mA.amber, 4.26);
+  near(r.mA.blue, 4.26);
+  assert.deepEqual(observe("owl", b, r), ["blue"]);
+});
+
 test("lantern: the meter adds up the branches and its fuse protects the supply", () => {
   const b = { ...board("lantern"), power: true, mode: "A" as const };
   near(rest("lantern", b.parts).supplyMA, 19.56);

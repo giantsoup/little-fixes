@@ -69,20 +69,37 @@ type Bench = ReturnType<typeof bench>;
 /** Each repair as a player does it, by touch, up to the moment it can be stamped. */
 const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
   {
-    owl: async ({ run, fit, move, take, probe, row, note }) => {
+    owl: async ({ run, fit, take, probe, row, note, act }) => {
+      const guide = note.locator(".owlGuide");
+      await expect(guide).toContainText("Step 1 of 6");
       await run("guess:Light up", "power", "unplug:amber");
-      await expect(note).toContainText("Amber holds that shared point");
+      await expect(note).toContainText("Amber held that shared point");
       await run("unplug:amber", "power");
       await take("C6");
       await take("D2");
       await fit("680", "D2", "D6");
       await fit("470", "B2", "B11");
       await run("power");
+      await expect(guide).toContainText("Step 2 of 6");
+      await expect(guide).toContainText("3.00 V");
       await probe("V", "E2", "E6");
       await expect(row("Amber eye")).toHaveText("✓");
+      await expect(guide).toContainText("Step 3 of 6");
+      await expect(guide).toContainText("2.00 V");
       await probe("V", "E2", "E11");
       await expect(row("Blue eye")).toHaveText("✓");
-      await run("unplug:amber", "unplug:amber", "unplug:blue", "unplug:blue");
+      await expect(guide).toContainText("Step 4 of 6");
+      await expect(guide).toContainText("Tap Unplug amber");
+      await run("unplug:amber");
+      await expect(guide).toContainText("Step 5 of 6");
+      await expect(guide).toContainText("Tap Plug in amber");
+      await run("unplug:amber");
+      await expect(guide).toContainText("Tap Unplug blue");
+      await run("unplug:blue");
+      await expect(guide).toContainText("Step 6 of 6");
+      await expect(note).toContainText("Tap Plug in blue");
+      await expect(act("stamp")).toHaveCount(0);
+      await run("unplug:blue");
     },
     lantern: async ({ run, move, take, probe, row, note }) => {
       await move("A2", "A4");
@@ -333,6 +350,57 @@ test.beforeEach(async ({ page: p }) => {
   await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
   const enter = p.locator('[data-act="enter"]:visible');
   if (await enter.count()) await enter.tap();
+});
+
+test("owl: resume after both unplug tests and finish with two voltage readings", async ({
+  page: p,
+}) => {
+  const { run, act, note, row } = bench(p);
+  await p.setViewportSize({ width: 1366, height: 1024 });
+  await arrive(p, "owl");
+  await bench(p).turn(chapterOf("owl"));
+  await run("lesson:8");
+  while (!(await note.locator(".quote").count()))
+    await run("showLesson", "advance");
+  await run(
+    "guess:Light up",
+    "@C6",
+    "remove",
+    "@D2",
+    "remove",
+    "part:680",
+    "@D2",
+    "@D6",
+    "part:470",
+    "@B2",
+    "@B11",
+    "power",
+    "unplug:blue",
+    "unplug:blue",
+    "unplug:amber",
+  );
+  await p.reload();
+  await expect(row("Blue, amber unplugged")).toHaveText("✓");
+  await expect(row("Amber, blue unplugged")).toHaveText("✓");
+  const next = note.locator(".owlGuide");
+  await expect(next).toContainText("Tap Plug in amber");
+  await expect(note).not.toContainText("Correct prediction");
+  await run("unplug:amber", "C");
+  await expect(next).toContainText("Select V on the meter");
+  await run("V");
+  await expect(act("stamp")).toHaveCount(0);
+  await expect(next).toContainText("red to E2 and black to E6");
+  await expect(p.locator('[data-contact="E6"]')).toHaveClass(/target/);
+  await run("red", "@E2", "@E6");
+  await expect(row("Amber eye")).toHaveText("✓");
+  await expect(next).toContainText("Leave red in place. Drag black to E11");
+  await expect(act("stamp")).toHaveCount(0);
+  await run("black", "@E11");
+  await expect(row("Blue eye")).toHaveText("✓");
+  await expect(next).toContainText("All four checks passed");
+  await expect(act("stamp")).toBeInViewport({ ratio: 0.99 });
+  await run("stamp");
+  await expect(act("job:owlLab")).toBeVisible();
 });
 
 for (const k of projects.slice(2))

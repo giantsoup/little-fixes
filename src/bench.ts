@@ -439,8 +439,8 @@ const brisk = (v: number) => v >= 20,
   steady = within(55, 63);
 export const sheets: Partial<Record<Kind, Row[]>> = {
   owl: [
-    row("amber", "Amber eye", "4–5", "mA", led, range),
-    row("blue", "Blue eye", "4–5", "mA", led, range),
+    row("amber", "Amber eye, both plugged in", "4–5", "mA", led, range),
+    row("blue", "Blue eye, both plugged in", "4–5", "mA", led, range),
     row("blueAlone", "Blue, amber unplugged", "4–5", "mA", led, range),
     row("amberAlone", "Amber, blue unplugged", "4–5", "mA", led, range),
   ],
@@ -671,6 +671,38 @@ const visit: [Knobs, boolean][] = [
 ];
 const same = (a: number, z: number) => Math.abs(a - z) < 1e-6;
 
+/** Resistor spans that measure this eye's current. A parallel pair shares
+ * one voltage drop, so add the currents before comparing with the eye.
+ * Unplugging that eye must also stop the flow through the measured span. */
+export function owlDrops(b: Board, r: Result, eye: "amber" | "blue") {
+  const want = r.mA[eye] ?? 0;
+  if (!b.power || b.out || b.mode !== "V" || want < 0.01) return [];
+  const groups = new Map<string, Part[]>();
+  for (const p of b.parts) {
+    if (!p.ohms) continue;
+    const key = [r.node(p.a), r.node(p.b)].sort().join(":");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(p);
+  }
+  const unplugged = calm(b, "owl", {}, eye);
+  if (unplugged.trip) return [];
+  return [...groups.values()].filter(
+    (group) =>
+      same(
+        group.reduce((sum, p) => sum + Math.abs(r.mA[p.id] ?? 0), 0),
+        want,
+      ) && group.every((p) => same(unplugged.mA[p.id] ?? 0, 0)),
+  );
+}
+
+function owlReading(b: Board, r: Result, eye: "amber" | "blue") {
+  if (!b.red || !b.black) return null;
+  if (b.mode === "A") return measured(b, r, eye);
+  return owlDrops(b, r, eye).some(([p]) => across(b, r, p.a, p.b) !== null)
+    ? r.mA[eye]
+    : null;
+}
+
 /** The current the player has actually measured through one device, by either method. */
 export function measured(b: Board, r: Result, id: string): number | null {
   const want = Math.abs(r.mA[id] ?? 0);
@@ -710,8 +742,8 @@ export function observe(k: Kind, b: Board, r: Result): string[] {
   switch (k) {
     case "owl":
       if (!b.out) {
-        put("amber", measured(b, r, "amber"));
-        put("blue", measured(b, r, "blue"));
+        put("amber", owlReading(b, r, "amber"));
+        put("blue", owlReading(b, r, "blue"));
       } else {
         const other = b.out === "amber" ? "blue" : "amber";
         put(other + "Alone", r.mA[other] ?? 0);
