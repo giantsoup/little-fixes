@@ -2030,8 +2030,6 @@ function action(act: string) {
         begin();
       } else {
         b.knob[name] = Number(to);
-        // Lesson 18 has to know whether its light was cleared.
-        if (learning() && Number(to)) c.hit = name === "clear" ? name : "";
         beep(Number(to) ? 520 : 380, 0.06);
       }
       break;
@@ -2102,6 +2100,7 @@ function action(act: string) {
       b.sheet.plays = why ? 0 : 1;
       beep(why ? 150 : 880, 0.25);
       if (why) toast(why);
+      else $("toast").hidden = true;
       break;
     }
     case "again":
@@ -2458,6 +2457,7 @@ function runTests() {
   }
   beep(wrong ? 150 : 880, 0.25);
   if (wrong) toast(wrong);
+  else $("toast").hidden = true;
 }
 function nearest(q: XY) {
   const p = local(q);

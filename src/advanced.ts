@@ -175,6 +175,9 @@ export function lessonEvent(c: Course, b: Board, r: Result) {
       return flag("slow");
   }
   if (c.lesson === 16 && c.step === 3 && r.ledMA > 1) return flag("tick");
+  // Saved with the page, so a reload knows whether the light was on.
+  if (c.lesson === 18 && c.step === 2)
+    c.hit = (r.voltage("light", "-") ?? 0) > 3.5 ? "" : "clear";
   return false;
 }
 

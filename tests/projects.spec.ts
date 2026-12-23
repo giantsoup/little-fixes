@@ -466,7 +466,14 @@ test("lesson 18 keeps its light on until clear is pressed", async ({
   await off();
   await again();
   await off();
-  await run("knob:bell=1", "knob:bell=0");
+  // However the light came back, it stays.
+  await run("showLesson");
+  await on();
+  await again();
+  await on();
+  await openStep(p, "doorbell", 2);
+  await run("knob:clear=1", "knob:clear=0", "knob:bell=0");
+  await again();
   await on();
   await run("advance");
   await expect(note).toContainText("And forgets");
