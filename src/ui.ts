@@ -1,4 +1,6 @@
 import {
+  BookA,
+  Search,
   ZoomIn,
   Undo2,
   Settings,
@@ -31,6 +33,8 @@ import {
 import { kind, type Board, type State, tutorial } from "./game";
 import { bands, fromBin } from "./jobs";
 export const icons = {
+  BookA,
+  Search,
   ZoomIn,
   Undo2,
   Settings,

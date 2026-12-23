@@ -90,7 +90,9 @@
   color: #613b20;
   font-size: 0.97em;
 }
-.detailed :is(#note, dialog) :is(.eyebrow, .under, small, .topline button) {
+.detailed
+  :is(#note, dialog)
+  :is(.eyebrow, .under, small:where(:not(.wordHint)), .topline button) {
   color: #4e4931;
 }
 .detailed #note .diagram {

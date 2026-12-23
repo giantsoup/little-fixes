@@ -1,4 +1,5 @@
 import "./style.css";
+import { dictionary, linkTerms, terms } from "./dictionary";
 import { lamp } from "./lamp";
 import { feeds } from "./feed";
 import {
@@ -359,7 +360,14 @@ function header() {
   $("nav").innerHTML =
     btn("lessons", "Lessons", learning() && !s.shelf ? "on" : "", "BookOpen") +
     btn("bench", "Bench", !s.shelf && !learning() ? "on" : "", "Wrench") +
-    btn("shop", "Workshop", s.shelf ? "on" : "", "Store");
+    btn("shop", "Workshop", s.shelf ? "on" : "", "Store") +
+    btn(
+      "dictionary",
+      "Dictionary",
+      "dictionaryNav",
+      "BookA",
+      'aria-haspopup="dialog"',
+    );
   $("actions").innerHTML =
     '<span class="saved">' +
     icon("Check") +
@@ -767,6 +775,7 @@ function update(persist = true) {
           line: doing(),
         })
       : note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram));
+  if (lessonView) linkTerms(notebook, s.course.lesson);
   $("chart")?.append(chart.el);
   chart.paint();
   tune(k);
@@ -2342,6 +2351,14 @@ function action(act: string) {
     case "close":
       dialog.close();
       return;
+    case "dictionary":
+    case "define":
+      return dictionary(
+        dialog,
+        s.course,
+        titles,
+        k === "define" ? terms[Number(v)] : undefined,
+      );
     case "help":
       return modalShow(
         "Bench guide",

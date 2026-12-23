@@ -1169,7 +1169,7 @@ input[type="number"] {
 #lamp,
 .course #rack,
 .lesson1 #space,
-:is(.lesson1, .lesson2) #tools,
+main:is(.lesson1, .lesson2) #tools,
 :is(.lesson2, .lesson3, .lesson5, .lesson10, .lesson11, .lesson19) #gadget,
 :is(.lesson2, .lesson3) .terminal,
 .lesson3 #supply,
@@ -1733,4 +1733,234 @@ dialog .courseLink + h3 {
   pointer-events: none;
   inset: -20vh -20vw -120vh;
   background: linear-gradient(#0000 60vh, #06120fb3 70vh);
+}
+
+/* Vocabulary in the lesson notebook and the dictionary. */
+:root {
+  --violet: #65368e;
+}
+#note .wordHint {
+  color: var(--violet);
+  font-weight: 630;
+}
+#note .term {
+  position: relative;
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border-radius: 2px;
+  color: var(--violet);
+  font: inherit;
+  font-weight: 780;
+  text-decoration: underline dashed;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.17em;
+  text-decoration-skip-ink: none;
+  vertical-align: baseline;
+}
+#note .term::after {
+  content: "";
+  position: absolute;
+  inset: -2px -2px;
+}
+#note .term:is(:hover, :focus-visible) {
+  background: #c8a3f13d;
+}
+nav .dictionaryNav {
+  color: var(--violet);
+}
+.detailed nav .dictionaryNav {
+  color: #e1bcff;
+}
+@media (max-width: 1170px) {
+  #actions .saved {
+    display: none;
+  }
+  header {
+    gap: 10px;
+  }
+  nav button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 810px) {
+  header {
+    gap: 4px;
+  }
+  #actions .separator,
+  .logo svg {
+    display: none;
+  }
+  nav .dictionaryNav {
+    font-size: 0;
+    gap: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  nav .dictionaryNav svg {
+    display: block !important;
+    width: 21px;
+    height: 21px;
+  }
+}
+@media (max-width: 520px) {
+  header .logo {
+    display: none;
+  }
+}
+#dialog:has(#dictionary) {
+  width: min(88vw, 540px);
+  padding: clamp(18px, 3vmin, 30px);
+  font-size: clamp(16px, 1.3vw, 19px);
+}
+#dictionary .wordTop,
+.wordTop span,
+.wordExample b,
+.lookup,
+.lookup label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#dictionary svg {
+  width: 1.24em;
+  height: 1.24em;
+  flex: none;
+}
+.wordTop {
+  justify-content: space-between;
+  color: var(--violet);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  font-size: 0.79em;
+  text-transform: uppercase;
+}
+#dictionary .wordTop button {
+  background: transparent;
+  border: 0;
+  padding: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 1.25em;
+}
+#dictionary h2 {
+  outline: none;
+  margin: 0 0 6px;
+  font-size: 1.95em;
+  line-height: 1.08;
+}
+.wordSource,
+.wordCount {
+  font-size: 0.83em;
+  font-weight: 650;
+  color: #545547;
+}
+#definition > p {
+  margin: 1em 0;
+  font-size: 1.04em;
+}
+.wordExample {
+  background: #9b63bd14;
+  border-left: 4px solid var(--violet);
+  border-radius: 4px 10px 10px 4px;
+  padding: 14px 18px;
+}
+.wordExample b {
+  color: var(--violet);
+}
+.wordExample p {
+  margin: 5px 0 0;
+}
+#dictionary .wordBack {
+  color: var(--violet);
+  border: 0;
+  background: transparent;
+  margin-top: 15px;
+  padding-inline: 0;
+  min-height: 44px;
+}
+.lookup {
+  margin: 18px 0 12px;
+}
+.lookup label,
+.lookup select {
+  padding: 0 10px;
+  height: 46px;
+  min-width: 0;
+  background: #fffdf5ba;
+  border: 1px solid #64574363;
+  border-radius: 9px;
+  font-size: 16px;
+}
+.lookup label {
+  flex: 1;
+  color: var(--violet);
+}
+.lookup label:focus-within,
+.lookup select:focus-visible {
+  outline: 2px solid var(--violet);
+}
+.lookup input {
+  color: var(--ink);
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.lookup select {
+  width: 36%;
+  text-overflow: ellipsis;
+}
+.wordList {
+  margin-top: 10px;
+  height: min(48dvh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-top: 1px solid #64574344;
+}
+#dictionary .wordList button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid #64574333;
+  border-radius: 0;
+  background: transparent;
+  min-height: 51px;
+  padding: 10px 6px;
+  color: var(--ink);
+}
+#dictionary .wordList button:is(:hover, :focus-visible) {
+  background: #9b63bd18;
+}
+.wordList b {
+  font-weight: 720;
+}
+.wordList small {
+  margin-left: auto;
+  white-space: nowrap;
+  font-weight: 540;
+  color: #545547;
+}
+.wordList svg {
+  color: var(--violet);
+}
+@media (max-width: 510px) {
+  .lookup {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lookup label {
+    flex: auto;
+  }
+  .lookup select {
+    width: 100%;
+  }
 }

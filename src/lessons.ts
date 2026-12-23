@@ -268,7 +268,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       {
         title: "Make it glow",
         plugs: true,
-        why: "A battery has two ends, marked + and −. A bulb lights when electric charge has a complete path through it and back to the battery. That flow is called <b>current</b>.",
+        why: "A battery has a positive terminal (+) and a negative terminal (−). A bulb lights when electric charge has a complete path through it and back to the battery. That flow is called <b>current</b>.",
         task: "Tap the loose blue plug to close the loop.",
         done: lampOn,
         success:
@@ -288,7 +288,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       ),
       prediction(
         "One wire loose",
-        "The blue wire is the way back. The orange wire is the way out.",
+        "The orange wire carries current out. Inside the bulb, a thin wire called the filament heats up and glows. The blue wire is the way back.",
         "What if you unplug only the orange wire?",
         ["It stays lit", "It goes dark"],
         1,
@@ -345,7 +345,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
     pages = [
       {
         title: "What’s under a hole?",
-        why: "A <b>breadboard</b> holds parts and connects their metal legs. Find a hole by its row letter and column number, just like a spreadsheet.",
+        why: "A <b>breadboard</b> holds circuit parts, called components, and connects their metal legs. Find a hole by its row letter and column number, just like a spreadsheet.",
         task: "Tap C4, where row C meets column 4.",
         targets: ["C4"],
         done: hit("C4"),
@@ -381,7 +381,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       ),
       {
         title: "Reveal the gap",
-        why: "Two holes can look close together yet have no metal joining them.",
+        why: "Two holes can sit close together with no electrical connection. No metal joins them.",
         task: "Tap F10 to reveal its strip. Look at E10 above the gap.",
         targets: ["E10", "F10"],
         strip: hit("F10") ? "F10" : "",
@@ -435,7 +435,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       },
       {
         title: "Place a probe",
-        why: "The black and red leads by the meter end in pointed <b>probes</b>. Touch one to each place you want to compare. In this game they stay where you put them.",
+        why: "The black lead plugs into COM and the red into V Ω. Their pointed ends are <b>probes</b>. Touch one to each place you want to compare. They stay where you put them.",
         task: "Drag the black probe to B6. Or tap Black, then B6.",
         targets: ["B6"],
         highlight: "black",
@@ -655,7 +655,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         meterSetup: true,
         done: b.mode === "V" && b.power,
         success:
-          "No reading yet. The dashes mean the probes aren’t connected. Next, touch one probe to each supply terminal.",
+          "No reading yet. The meter is set up as a voltmeter. The dashes mean the probes aren’t connected. Next, touch one to each supply terminal.",
         demo: () => {
           b.mode = "V";
           b.power = true;
@@ -760,7 +760,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
           r.continuity("D2", "+") &&
           b.parts.some((p) => p.id === "r" && p.a === "D2" && p.b === "D7"),
         success:
-          "Dark, even with a complete loop. The LED blocks current in this direction in our model.",
+          "Dark, even with a complete loop. In our model, current can’t pass through the LED in this direction.",
         demo: () => flip(b),
       },
       {
@@ -775,7 +775,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       },
       {
         title: "Meet the resistor",
-        why: "A <b>resistor</b> limits current. Its stripes tell you how much resistance it has, in ohms (Ω). The higher the number, the less current flows in this circuit.",
+        why: "A <b>resistor</b> limits current. Its stripes tell you how much resistance it has, in ohms (Ω). A kiloohm (kΩ) is 1,000 ohms. More resistance means less current here.",
         task: "Tap the striped resistor or one of its ends.",
         targets: ["D2", "D7"],
         done: hit("D2") || hit("D7"),
@@ -952,24 +952,24 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
     pages = [
       match(
         "A map of connections",
-        "A <b>schematic</b> shows how parts connect. It leaves out their physical positions. The two unequal lines at the left represent the supply. The longer one is positive.",
+        "A <b>schematic</b> uses symbols to show how parts connect. It leaves out their physical positions. The two unequal lines at the left represent the supply. The longer one is positive.",
         "Tap the +5 V terminal that matches the + on the drawing.",
         ["+"],
         "Start there and follow the line up and to the right.",
       ),
       match(
         "The zigzag",
-        "The zigzag labeled 680 Ω stands for the resistor. A line on paper represents a connection, including metal hidden in the board.",
+        "The zigzag labeled 680 Ω stands for the resistor. A connection line can stand for metal hidden in the board.",
         "Find that resistor on the real board. Tap its body or an end.",
         ["D2", "D7"],
         "A2 and D2 share a strip. That’s why the line runs straight from the supply to the zigzag.",
       ),
       match(
         "The light symbol",
-        "The triangle pointing at a bar with two little arrows shining away is the LED. The bar marks its negative end.",
+        "The LED symbol has a triangle pointing at a bar. Two little arrows show light shining out. The bar marks LED −, the cathode.",
         "Tap the terminal that matches the bar.",
         ["cathode"],
-        "LED − leads back toward 0 V. Follow the black lead down to A11.",
+        "LED − connects back to 0 V. Follow the black lead down to A11.",
       ),
       match(
         "Trace the return",
@@ -1107,6 +1107,9 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
     "</h2><p>" +
     card.why +
     "</p>" +
+    (l === 1 && !c.step && !card.done
+      ? '<small class="wordHint">Tap a purple word for its meaning and an example.</small>'
+      : "") +
     (card.diagram || "") +
     (card.chart ? '<div id="chart"></div>' : "") +
     recall +

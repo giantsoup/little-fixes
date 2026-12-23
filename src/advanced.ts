@@ -443,7 +443,7 @@ export function laterPages(
           meterSetup: true,
           done: b.mode === "A",
           success:
-            "No reading yet. In mA mode the meter must become part of the loop. First, make a gap with the power off.",
+            "No reading yet. In mA mode the meter works as an ammeter. Connect it in series so current flows through it. First, make a gap with the power off.",
           demo: () => {
             b.mode = "A";
           },
@@ -520,7 +520,7 @@ export function laterPages(
             b.mode === "A" &&
             (reading("-", "+") || reading("+", "-")),
           success:
-            "The fuse blew and stopped the current. Use V <b>across</b> two points, and mA <b>in</b> a gap. Go back to V when you’ve finished counting.",
+            "The fuse blew and stopped the current. Use voltage mode <b>across</b> two points, and mA mode <b>in</b> a gap. Go back to V when you’ve finished counting.",
           demo: () => {
             pair("-", "+")();
             b.power = true;
@@ -737,7 +737,7 @@ export function laterPages(
       return [
         {
           title: "Nothing is exact",
-          why: "The gold band on this resistor means <b>within 5%</b>. One marked 680 Ω can really be anything from 646 to 714 Ω. Supplies wander as well.",
+          why: "The gold band on this resistor marks its <b>tolerance</b>. Its resistance must be within 5% of the marked value. One marked 680 Ω can really be anything from 646 to 714 Ω. Supplies wander as well.",
           task: "Try the lowest resistor the box could give you.",
           controls: knobs(
             b,
@@ -877,7 +877,7 @@ export function laterPages(
       return [
         {
           title: "A switch with no fingers",
-          why: "A <b>transistor</b> has three legs. A small current into the <b>base</b> lets a larger one flow from the <b>collector</b> to the <b>emitter</b>. Here the chime signal feeds the base through 10 kΩ.",
+          why: "A <b>transistor</b> has three legs. A small current into the <b>base</b> lets a larger one flow from the <b>collector</b> to the <b>emitter</b>. The chime signal passes through a 10 kΩ base resistor.",
           task: "Turn the chime signal on.",
           controls: chime,
           keepControls: true,
@@ -887,7 +887,7 @@ export function laterPages(
         },
         quiz(
           "Push harder",
-          "The base gets (5 − 0.7) ÷ 10 kΩ = 0.43 mA. This transistor lets through 50 times that, about 21.5 mA.",
+          "The base gets (5 − 0.7) ÷ 10 kΩ = 0.43 mA. The transistor’s current gain is 50, so it lets through 50 times that, about 21.5 mA.",
           "How do you let the full 40 mA through?",
           ["Give the base more current", "Give the base less current"],
           0,
@@ -935,7 +935,7 @@ export function laterPages(
           "What shows that it’s fully on?",
           ["Less than 0.3 V from collector to emitter", "5 V on the base"],
           0,
-          "That’s one measurement worth remembering. The clock will need it.",
+          "That small collector-to-emitter voltage tells you the transistor is fully on. The clock will need it.",
           "Look at how much voltage the transistor keeps for itself.",
         ),
       ];
@@ -952,7 +952,7 @@ export function laterPages(
       return [
         {
           title: "Fill it up",
-          why: "A <b>capacitor</b> stores charge, like a jar filling from a tap. The resistor decides how fast it fills. The chart draws its voltage. Ours works either way round. A real one this size has a stripe that must face 0 V.",
+          why: "A <b>capacitor</b> stores charge, like a jar filling from a tap. The resistor controls how fast it fills, a process called charging. The chart draws its voltage. Ours works either way round. On a polarized capacitor like the alarm’s, the negative stripe goes toward 0 V.",
           task: "Press Start and watch.",
           controls: start,
           act: empty,
@@ -966,11 +966,11 @@ export function laterPages(
         },
         quiz(
           "How long?",
-          "Multiply resistance by capacitance to get a time. After that long, the capacitor is 63% full.",
+          "Resistance times capacitance gives a time called the time constant. After that long, the capacitor is about 63% full.",
           "What’s 10 kΩ × 100 µF?",
           ["0.1 seconds", "1 second", "10 seconds"],
           1,
-          "10,000 × 0.0001 = 1 second. Getting to 3.2 V from a 5 V supply takes almost exactly that long.",
+          "100 µF is 0.0001 farads. So 10,000 × 0.0001 = 1 second. Getting to 3.2 V from a 5 V supply takes almost exactly that long.",
           "10,000 ohms times 0.0001 farads.",
         ),
         prediction(
@@ -990,7 +990,7 @@ export function laterPages(
           chart: true,
           done: c.hit === "slow",
           success:
-            "About 4.8 seconds. 47 kΩ × 100 µF is 4.7, and the last bit is the climb to 3.2 V.",
+            "About 4.8 seconds. 47 kΩ × 100 µF is 4.7, and it takes a little longer to reach 3.2 V.",
           demo: () => {
             b.knob.start = 1;
           },
@@ -1001,7 +1001,7 @@ export function laterPages(
           "What will the second delay be?",
           ["Shorter", "The same", "Longer"],
           0,
-          "It starts part full, so it reaches the line early. A capacitor remembers.",
+          "It starts part full, so it reaches the line early. A capacitor keeps some charge.",
           "It still holds the charge from last time.",
         ),
       ];
@@ -1030,7 +1030,7 @@ export function laterPages(
         },
         {
           title: "Find pin 1",
-          why: "A <b>chip</b> straddles the gap, so its two rows of legs stay apart. Hold it with the notch to the left. Pin 1 is at the bottom left, and the count runs around it: along the bottom, then back along the top.",
+          why: "A <b>chip</b> straddles the gap, keeping the legs on opposite sides electrically separate. Hold it with the notch to the left. Pin 1 is at the bottom left, and the count runs around it: along the bottom, then back along the top.",
           task: "Tap a free hole on pin 1’s strip.",
           targets: ["G6"],
           tap: (id) => (c.hit = id),
@@ -1125,7 +1125,7 @@ export function laterPages(
       return [
         {
           title: "Both, please",
-          why: "To a logic chip, near 5 V means <b>yes</b> and near 0 V means <b>no</b>. An <b>AND</b> gate says yes only if both its inputs do. Its inputs here are two keys.",
+          why: "This logic chip reads two logic levels. Near 5 V means <b>yes</b> and near 0 V means <b>no</b>. A logic gate combines inputs into one output. This <b>AND gate</b> says yes only if both keys say yes.",
           task: "Get the jar to open.",
           controls: keys,
           done: on("keyA") && on("keyB") && unlocked(r),
@@ -1144,7 +1144,7 @@ export function laterPages(
         ),
         prediction(
           "What’s no made of?",
-          "When you let go of key B, a 10 kΩ <b>pull-down</b> resistor holds that input at 0 V. Suppose it wasn’t there.",
+          "When you let go of key B, a 10 kΩ <b>pull-down resistor</b> holds that input at 0 V. Suppose it wasn’t there.",
           "With key B released, what would the chip see?",
           ["Yes", "No", "It couldn’t tell"],
           2,
@@ -1204,7 +1204,7 @@ export function laterPages(
       return [
         {
           title: "Two gates in a ring",
-          why: "A <b>NOR</b> gate says yes only when both inputs say no. Here each gate’s answer is one of the other’s inputs, so they argue until they agree.",
+          why: "A <b>NOR gate</b> says yes only when both inputs say no. Here each gate feeds its answer to the other. Together they form a latch that can hold an answer.",
           task: "Press the bell.",
           controls: buttons,
           done: on("bell") && !on("clear") && lit,
@@ -1358,11 +1358,11 @@ export function laterPages(
       return [
         quiz(
           "What one gives, the next must accept",
-          "Big circuits are small blocks joined together. This sensor block gives 1.67 V on an ordinary evening. The logic chip after it needs <b>under 1.5 V for no</b> and <b>over 3.5 V for yes</b>.",
+          "Big circuits are small blocks joined together. This sensor block gives 1.67 V on an ordinary evening. The next chip has two input limits. It needs <b>under 1.5 V for no</b> and <b>over 3.5 V for yes</b>.",
           "Will the join work?",
           ["Yes, 1.67 V is low", "No, the chip couldn’t be sure"],
           1,
-          "It worked for the moth, whose limit was 2 V. A new neighbor means new limits.",
+          "The moth accepted 1.67 V as low. This chip might not. That mismatch is a voltage compatibility problem.",
           "Compare 1.67 V with the chip’s limit for “no”.",
         ),
         {
@@ -1548,7 +1548,7 @@ export function laterPages(
           chart: true,
           done: part("th")?.b === "H6",
           success:
-            "Now she lurches. The motor is on for 0.3 seconds, then off for 0.15, over and over.",
+            "Now she lurches. Each pulse keeps the motor on for 0.3 seconds. That’s the pulse width. Then it’s off for 0.15 seconds.",
           demo: pulse,
         },
         prediction(
@@ -1568,7 +1568,7 @@ export function laterPages(
           chart: true,
           done: part("c1")?.uf === 1,
           success:
-            "Smooth, at about two thirds of full speed. The motor is only ever fully on or fully off, and the train feels the average.",
+            "Smooth, at about two thirds of full speed. The motor switches between on and off, and the train feels the average.",
           demo: small,
         },
         quiz(
@@ -1668,7 +1668,7 @@ export function laterPages(
           act: turnOver,
           done: part("ml")?.b === "A12" && motor < -40,
           success:
-            "The curtain closes. Same supply and same motor, with the current going through it the other way.",
+            "The curtain closes. This is motor reversal. The same supply sends current through the motor the other way.",
           demo: turnOver,
         },
         {
