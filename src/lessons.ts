@@ -153,6 +153,8 @@ export type Card = {
   success: string;
   done: boolean;
   demo: () => void;
+  /** What has to happen before the demonstration makes sense. */
+  prime?: () => void;
   targets?: string[];
   strip?: string;
   highlight?: string;

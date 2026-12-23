@@ -235,6 +235,10 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("blame:1", "blame:2", "name");
       await expect(note).toContainText("At least one of those isn’t it");
       await run("blame:0", "blame:4", "name");
+      // Undo puts wiring back without forgetting what's been worked out.
+      await fit("wire", "A1", "A3");
+      await run("undo");
+      await expect(act("name")).toHaveCount(0);
       await move("H10", "H11");
       await fit("10000", "J12", "Q9");
       await run("power", "knob:coin=1", "play");
@@ -290,8 +294,11 @@ for (const k of projects.slice(2))
     await expect(b.note).toContainText(`Lesson ${lesson} of 20`, {
       ignoreCase: true,
     });
-    while (!(await b.note.locator(".quote").count()))
+    while (!(await b.note.locator(".quote").count())) {
+      // No step may open by calling the last one's correct answer a mistake.
+      await expect(b.note).not.toContainText("Try again");
       await b.run("showLesson", "advance");
+    }
     await expect(b.note).toContainText(titleOf(k));
     await expect(b.act("stamp")).toHaveCount(0);
     await repairs[k]!(b, p);
@@ -378,8 +385,37 @@ test("a lesson's meter check wants the red and black tips the right way round", 
   await expect(act("advance")).toBeVisible();
 });
 
+test("lesson 9 wants the meter in the gap, not around the LED", async ({
+  page: p,
+}) => {
+  const { run, act } = await openStep(p, "lantern", 2);
+  const put = async (lead: string, hole: string) => {
+    if (!/active/.test((await act(lead).getAttribute("class")) ?? ""))
+      await run(lead);
+    await run("@" + hole);
+  };
+  await put("black", "D16");
+  await put("red", "D7");
+  await run("power");
+  await expect(p.locator("body")).toContainText("7.35");
+  await expect(p.locator("#note")).toContainText("bridge the gap");
+  await expect(act("advance")).toHaveCount(0);
+});
+
+test("lesson 18's demonstration restores the light it talks about", async ({
+  page: p,
+}) => {
+  const { run, act } = await openStep(p, "doorbell", 2);
+  await run("knob:clear=1", "knob:bell=0", "knob:clear=0");
+  await expect(p.locator("body")).toContainText("The light is off.");
+  await run("showLesson");
+  await expect(p.locator("body")).toContainText("The light is on.");
+  await expect(act("advance")).toBeVisible();
+});
+
 test("lesson 18 isn't fooled by pressing both buttons", async ({ page: p }) => {
   const { run, act } = await openStep(p, "doorbell", 0);
+  await expect(p.locator("body")).toContainText("The light is off.");
   await run("knob:clear=1", "knob:bell=1");
   await expect(p.locator("#note")).toContainText("Clear is pressed too");
   await run("knob:clear=0");

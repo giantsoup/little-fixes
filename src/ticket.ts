@@ -337,7 +337,7 @@ function controls(k: Kind, b: Board, twenty: number[]) {
           ? `<div class="batch" role="img" aria-label="${twenty.filter((v) => v >= 3 && v <= 5).length} of 20 badges work">${twenty
               .map(
                 (v) =>
-                  `<i class="${v >= 3 && v <= 5 ? "" : "bad"}">${v.toFixed(1)}</i>`,
+                  `<i class="${v >= 3 && v <= 5 ? "" : "bad"}">${v.toFixed(2)}</i>`,
               )
               .join("")}</div>`
           : "")

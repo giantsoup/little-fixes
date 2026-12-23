@@ -113,7 +113,7 @@ const boards: Record<number, (b: Board) => void> = {
     b.parts = [
       ...board("doorbell").parts,
       edge("x", "G5", "G10"),
-      edge("y", "G8", "G7"),
+      edge("y", "I8", "I7"),
     ];
   },
   19: (b) => (b.parts = [edge("s", "+", "A1"), ...chain()]),
@@ -244,12 +244,15 @@ export function laterPages(
     !!b.black &&
     r.continuity(b.black, black) &&
     r.continuity(b.red, red);
+  /** The meter stands in Lesson 9's gap, either way round. */
+  const bridged = reading("D16", "D11") || reading("D11", "D16");
   const probe = (black: string, red: string) => ({
     measure: true,
     targets: [black, red],
     highlight: b.black && r.continuity(b.black, black) ? "red" : "black",
     fail:
-      b.red && b.black && !reading(black, red)
+      // Tips left over from the last step aren't a mistake yet.
+      c.hit && b.red && b.black && !reading(black, red)
         ? reading(red, black)
           ? "The probes are swapped. Put black on the lower-voltage side."
           : "Put one tip on each marked point."
@@ -370,14 +373,14 @@ export function laterPages(
           highlight: b.red && b.black ? "power" : b.black ? "red" : "black",
           power: true,
           fail: b.trip
-            ? "That was straight across the supply, so the fuse blew. The tips have to bridge columns 11 and 16."
-            : b.red &&
-                b.black &&
-                !reading("D16", "D11") &&
-                !reading("D11", "D16")
+            ? "That was straight across the supply, so the fuse blew. " +
+              (bridged
+                ? "The tips are right now. Switch on again."
+                : "The tips have to bridge columns 11 and 16.")
+            : c.hit && b.red && b.black && !bridged
               ? "The tips have to bridge the gap, one on column 11 and one on column 16."
               : "",
-          done: b.power && amps > 4,
+          done: b.power && amps > 4 && bridged,
           success:
             "4.41 mA, and the LED is lit. The current is running through the meter. A minus sign would only mean the probes are the other way round.",
           demo: () => {
@@ -400,7 +403,10 @@ export function laterPages(
           task: "Put red on +5 V and black on D2.",
           done: amps > 4 && !has("s"),
           success:
-            "4.41 mA again. One path has one current, everywhere along it. The LED uses energy, not current.",
+            (r.meterMA < 0
+              ? "−4.41 mA. The probes are the other way round, but it’s the same current. "
+              : "4.41 mA again. ") +
+            "One path has one current, everywhere along it. The LED uses energy, not current.",
           demo: pair("D2", "+"),
         },
         {
@@ -454,7 +460,7 @@ export function laterPages(
           title: "Measure the middle",
           why: "The two resistors meet at column 7.",
           task: "Put black on 0 V and red on E7.",
-          done: near(volts, 2.5),
+          done: near(volts, 2.5) && reading("-", "E7"),
           success:
             "2.50 V. Equal resistors split the supply in half. This is a <b>voltage divider</b>.",
           demo: pair("-", "E7"),
@@ -1120,13 +1126,14 @@ export function laterPages(
           why: "Watch the light as you let go.",
           task: "Let go of the bell.",
           controls: buttons,
-          done: !on("bell") && !on("clear") && c.step === 2 && (lit || c.shown),
+          done: !on("bell") && !on("clear") && c.step === 2 && lit,
           fail:
             !lit && !on("bell")
               ? "Clear made it forget. Let go of clear, press the bell, then let go of that."
               : "",
           success:
             "Still on. The light’s own “yes” is feeding back and holding it there. The circuit <b>remembers</b>.",
+          prime: set({ bell: 1, clear: 0 }),
           demo: set({ bell: 0, clear: 0 }),
         },
         {
@@ -1134,7 +1141,7 @@ export function laterPages(
           why: "The clear button feeds the other gate.",
           task: "Press clear.",
           controls: buttons,
-          done: on("clear") && !on("bell"),
+          done: on("clear") && !on("bell") && !lit,
           fail: on("clear") && on("bell") ? "Let go of the bell as well." : "",
           success:
             "Off, and it will stay off after you let go. Two gates and two buttons make one <b>bit</b> of memory.",
@@ -1166,7 +1173,7 @@ export function laterPages(
         highlight: b.black === "-" ? "red" : "black",
         done: tested(column),
         fail:
-          b.red && b.black && !tested(column)
+          c.hit && b.red && b.black && !tested(column)
             ? `Black stays on 0 V. Red goes to column ${column}.`
             : "",
         demo: pair("-", "D" + column),

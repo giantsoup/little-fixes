@@ -696,7 +696,9 @@ export function status(k: Kind, b: Board, r: Result): string {
       );
     case "jukebox":
     case "lighthouse":
-      return (r.ledMA > 0.1 ? "Light on" : "Light off") + unsure(r);
+      return (
+        (r.ledMA > 0.1 ? "The light is on." : "The light is off.") + unsure(r)
+      );
   }
   return "LED current · " + mA(r.ledMA);
 }

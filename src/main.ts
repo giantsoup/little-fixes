@@ -2164,6 +2164,10 @@ function action(act: string) {
     case "showLesson":
       if (!card) return;
       clearTools();
+      if (card.prime) {
+        card.prime();
+        bench(cast(), b, memory);
+      }
       card.demo();
       rewired();
       c.shown = !card.controls?.includes("showLesson");
@@ -2295,7 +2299,13 @@ function action(act: string) {
       if (b.power) return toast("Switch off before undoing wiring.");
       if (!undo.length) return toast("No wiring changes to undo.");
       twenty = [];
+      const { blame, sheet } = b;
       b = s.boards[s.job] = undo.pop()!;
+      // Undo takes back wiring, not guesses about the haunting.
+      b.blame = blame;
+      for (const key of ["tries", "named", "gold"])
+        if (key in sheet) b.sheet[key] = sheet[key];
+        else delete b.sheet[key];
       commit();
       return;
     case "skip":

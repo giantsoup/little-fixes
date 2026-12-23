@@ -210,7 +210,8 @@ function wake(f: Fixture): Device[] {
   });
   return f.label === "AND"
     ? [gate("", "and", 1, 2, 3), gate("2", "and", 4, 5, 6)]
-    : [gate("", "nor", 2, 3, 1), gate("2", "nor", 5, 6, 4)];
+    : // The second gate settles first, so two gates in a ring wake up unlit.
+      [gate("2", "nor", 5, 6, 4), gate("", "nor", 2, 3, 1)];
 }
 
 /** The light sensor's resistance with the blind open, half shut and shut. */
