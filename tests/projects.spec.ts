@@ -236,8 +236,10 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await expect(note).toContainText("At least one of those isn’t it");
       await run("blame:0", "blame:4", "name");
       // Undo puts wiring back without forgetting what's been worked out.
-      await fit("wire", "A1", "A3");
+      await fit("wire", "B15", "B17");
+      await expect(act("undo")).toBeEnabled();
       await run("undo");
+      await expect(note.page().locator("body")).not.toContainText("No wiring");
       await expect(act("name")).toHaveCount(0);
       await move("H10", "H11");
       await fit("10000", "J12", "Q9");
@@ -256,9 +258,11 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await fit("wire", "H13", "D15");
       await fit("wire", "D16", "Q14");
       await fit("wire", "lampK", "A14");
-      await run("power");
       for (const c of ["00", "01", "10", "11", "20", "21"])
         await run("expect:" + c);
+      // Undo is about wiring. The expectations stay.
+      await fit("wire", "J15", "J17");
+      await run("undo", "power");
       for (const c of ["00", "01", "10", "11", "20"]) await run("expect:" + c);
       await run("runTests");
       await expect(note).toContainText("passed your tests and the hidden ones");
@@ -383,6 +387,75 @@ test("a lesson's meter check wants the red and black tips the right way round", 
   await put("red", "E7");
   await put("black", "-");
   await expect(act("advance")).toBeVisible();
+});
+
+const putting = (p: Page, { act, run }: Bench) =>
+  async function put(lead: string, hole: string) {
+    if (!/active/.test((await act(lead).getAttribute("class")) ?? ""))
+      await run(lead);
+    await run("@" + hole);
+  };
+
+test("lesson 9 recovers from a trip on any metering step", async ({
+  page: p,
+}) => {
+  const b = await openStep(p, "lantern", 4),
+    put = putting(p, b);
+  await put("red", "+");
+  await put("black", "-");
+  await expect(b.note).toContainText("the supply switched off");
+  await put("black", "D2");
+  await expect(b.note).toContainText("The tips are right now");
+  await b.run("power");
+  await expect(b.act("advance")).toBeVisible();
+  await b.run("advance");
+  // Straight across the LED trips the supply without blowing the fuse.
+  await put("red", "D7");
+  await put("black", "D11");
+  await put("red", "+");
+  await put("black", "-");
+  if (!(await b.act("advance").count())) await b.run("power");
+  await expect(b.act("advance")).toBeVisible();
+});
+
+test("a changed divider only counts with the meter on it", async ({
+  page: p,
+}) => {
+  const b = await openStep(p, "music", 5),
+    put = putting(p, b);
+  await put("red", "+");
+  await b.run("try:load");
+  await expect(b.note).toContainText("Put the probes back to see it");
+  await expect(b.act("advance")).toHaveCount(0);
+  await put("red", "E7");
+  await expect(p.locator("body")).toContainText("2.04");
+  await expect(b.act("advance")).toBeVisible();
+});
+
+test("lesson 18 keeps its light on until clear is pressed", async ({
+  page: p,
+}) => {
+  const { run, note } = await openStep(p, "doorbell", 0),
+    on = () => expect(p.locator("body")).toContainText("The light is on."),
+    off = () => expect(p.locator("body")).toContainText("The light is off.");
+  await off();
+  await run("knob:bell=1");
+  await on();
+  await run("advance");
+  await note.getByText("Stay on").tap();
+  await run("advance", "knob:bell=0");
+  await on();
+  await run("advance");
+  await expect(note).toContainText("And forgets");
+  await on();
+  await p.reload();
+  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  await on();
+  await run("knob:clear=1");
+  await off();
+  await run("advance");
+  // The question says nobody is pressing anything and the light is on.
+  await on();
 });
 
 test("lesson 9 wants the meter in the gap, not around the LED", async ({

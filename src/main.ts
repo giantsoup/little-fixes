@@ -66,7 +66,7 @@ import {
   railed,
   type Project,
 } from "./jobs";
-import { lessonEvent, lessonKind, opened, upNext } from "./advanced";
+import { lessonEvent, lessonKind, opened, remembers, upNext } from "./advanced";
 import { recorder } from "./chart";
 import { pages, ticket, titleOf } from "./ticket";
 import { titles } from "./lessons";
@@ -257,6 +257,14 @@ function snapshot() {
   undo.push(structuredClone(b));
   if (undo.length > 60) undo.shift();
 }
+/** Presses Lesson 18's bell again when the page expects its light to be on. */
+function relight() {
+  if (!learning() || !remembers(s.course, b)) return;
+  const { bell = 0 } = b.knob;
+  b.knob.bell = 1;
+  bench(cast(), b, memory);
+  b.knob.bell = bell;
+}
 function changeJob(j: Job) {
   if (practice() && j !== "practice" && s.step < 4) s.step = 4;
   const was = s.shelf;
@@ -287,6 +295,7 @@ function rest() {
       line: { volts: wakeAt, label: "3.2 V" },
     });
   if (cast() === "lighthouse") chart.reset({ span: 3, roll: true });
+  relight();
 }
 function zoomScene() {
   if (stage) return stage.glide(s.shelf);
@@ -1729,6 +1738,8 @@ function allowEdit() {
   }
   return true;
 }
+/** What outlasts a change of wiring: plans, names and stamps rather than readings. */
+const kept = /^(e\d\d|named|gold|earned|tries)$/;
 /** A changed circuit needs measuring again. Lifting a jumper to fit the meter doesn't count. */
 function stale(was: Part[]) {
   const stock = (parts: Part[]) =>
@@ -1740,7 +1751,7 @@ function stale(was: Part[]) {
   if (!lively(cast()) && stock(was) === stock(b.parts)) return;
   twenty = [];
   for (const key of Object.keys(b.sheet))
-    if (!/^(e\d\d|named|gold|earned|tries)$/.test(key)) delete b.sheet[key];
+    if (!kept.test(key)) delete b.sheet[key];
 }
 function commit() {
   clearTools();
@@ -1948,7 +1959,9 @@ function action(act: string) {
       return toast("The meter is set for this exercise.");
     if (
       k === "power" &&
-      ((!at(4, 3) && !at(5, 0) && !card?.power) || card?.done || b.mode === "C")
+      ((!at(4, 3) && !at(5, 0) && !card?.power && !b.trip) ||
+        card?.done ||
+        b.mode === "C")
     )
       return toast(
         at(5, 0)
@@ -2164,6 +2177,7 @@ function action(act: string) {
     case "showLesson":
       if (!card) return;
       clearTools();
+      if (b.trip) b.power = true;
       if (card.prime) {
         card.prime();
         bench(cast(), b, memory);
@@ -2301,11 +2315,18 @@ function action(act: string) {
       twenty = [];
       const { blame, sheet } = b;
       b = s.boards[s.job] = undo.pop()!;
-      // Undo takes back wiring, not guesses about the haunting.
+      // Undo takes back wiring, not guesses about the haunting or planned tests.
       b.blame = blame;
-      for (const key of ["tries", "named", "gold"])
+      for (const key of new Set([
+        ...Object.keys(b.sheet),
+        ...Object.keys(sheet),
+      ])) {
+        if (!kept.test(key) || b.sheet[key] === sheet[key]) continue;
         if (key in sheet) b.sheet[key] = sheet[key];
         else delete b.sheet[key];
+        // A new expectation needs a new test.
+        delete b.sheet[key.replace(/^e/, "r")];
+      }
       commit();
       return;
     case "skip":

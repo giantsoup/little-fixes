@@ -5,6 +5,7 @@ import {
   board,
   edge,
   example,
+  nameOf,
   type Board,
   type Course,
   type State,
@@ -146,8 +147,13 @@ export function enterStep(b: Board, lesson: number, step: number) {
     fit(b, "r", 47000);
     b.knob.start = 0;
   }
+  // “Nobody is pressing anything, and the light is on.”
+  if (lesson === 18 && step === 4) b.knob = {};
   if (lesson === 16 && step === 6) b.parts.find((p) => p.id === "c1")!.uf = 10;
 }
+/** Lesson 18 leaves its light on between steps, and a fresh circuit forgets. */
+export const remembers = (c: Course, b: Board) =>
+  c.lesson === 18 && c.step > 2 && !b.knob.clear;
 /** Things a running circuit does by itself that finish a step. */
 export function lessonEvent(c: Course, b: Board, r: Result) {
   const v = r.voltage("wake", "-") ?? 0;
@@ -249,13 +255,30 @@ export function laterPages(
   const probe = (black: string, red: string) => ({
     measure: true,
     targets: [black, red],
-    highlight: b.black && r.continuity(b.black, black) ? "red" : "black",
-    fail:
-      // Tips left over from the last step aren't a mistake yet.
-      c.hit && b.red && b.black && !reading(black, red)
+    highlight:
+      b.trip && (reading(black, red) || reading(red, black))
+        ? "power"
+        : b.black && r.continuity(b.black, black)
+          ? "red"
+          : "black",
+    fail: b.trip
+      ? reading(black, red) || reading(red, black)
+        ? "The tips are right now. Tap 5 V to switch back on."
+        : "That was too much, so the supply switched off. Put one tip on each marked point, then tap 5 V."
+      : // Tips left over from the last step aren't a mistake yet.
+        c.hit && b.red && b.black && !reading(black, red)
         ? reading(red, black)
           ? "The probes are swapped. Put black on the lower-voltage side."
           : "Put one tip on each marked point."
+        : "",
+  });
+  /** A change made with the probes left in place, so the meter shows the figure we quote. */
+  const watching = (black: string, red: string, changed: boolean) => ({
+    measure: true,
+    done: changed && reading(black, red),
+    fail:
+      changed && !reading(black, red)
+        ? `Put the probes back to see it. Black on ${nameOf(black)}, red on ${nameOf(red)}.`
         : "",
   });
 
@@ -445,7 +468,9 @@ export function laterPages(
         ),
       ];
     case 10: {
-      const load = () => b.parts.push(edge("l", "B7", "B13", 1000));
+      const load = () => {
+        if (!has("l")) b.parts.push(edge("l", "B7", "B13", 1000));
+      };
       return [
         prediction(
           "Two in a row",
@@ -471,8 +496,7 @@ export function laterPages(
           task: "Swap the lower resistor for 2.2 kΩ.",
           diagram: work("Middle = 5 V × lower ÷ (upper + lower)"),
           ...swap("u", [1000, 2200]),
-          measure: true,
-          done: part("u")?.ohms === 2200,
+          ...watching("-", "E7", part("u")?.ohms === 2200),
           success:
             "5 × 2.2 ÷ (1 + 2.2) = 3.44 V. The larger resistor takes the larger share.",
           demo: () => {
@@ -503,8 +527,7 @@ export function laterPages(
           task: "Connect it between column 7 and column 13.",
           controls: btn("try:load", "Connect the gadget", "dark wide"),
           act: load,
-          measure: true,
-          done: has("l"),
+          ...watching("-", "E7", has("l")),
           success:
             "2.04 V. Side by side, 2.2 kΩ and 1 kΩ act like a single 688 Ω, so the lower share shrinks. This is called <b>loading</b>.",
           demo: () => {
@@ -521,8 +544,7 @@ export function laterPages(
             fit(b, "t", 330);
             fit(b, "u", 680);
           },
-          measure: true,
-          done: part("t")?.ohms === 330,
+          ...watching("-", "E7", part("t")?.ohms === 330),
           success:
             "2.75 V. Without the gadget this pair gives 3.37 V, so it sagged by 0.6 V. The last pair sagged by 1.4 V.",
           demo: () => {
@@ -576,8 +598,7 @@ export function laterPages(
           task: "Turn the diode around.",
           controls: btn("try:turn", "Turn the diode around", "dark wide"),
           act: turn,
-          measure: true,
-          done: backwards && ma("d") === 0,
+          ...watching("E6", "E2", backwards && ma("d") === 0),
           success:
             "The current stopped. All 5 V now sits across the diode, which is holding it back.",
           demo: () => {
@@ -734,8 +755,7 @@ export function laterPages(
           task: "Shut the blind.",
           controls: blind,
           keepControls: true,
-          measure: true,
-          done: b.knob.light === 2,
+          ...watching("-", "D7", b.knob.light === 2),
           success:
             "4.55 V. Dark means high here. Swap the two parts around and dark would mean low.",
           demo: () => {
@@ -1145,6 +1165,7 @@ export function laterPages(
           fail: on("clear") && on("bell") ? "Let go of the bell as well." : "",
           success:
             "Off, and it will stay off after you let go. Two gates and two buttons make one <b>bit</b> of memory.",
+          prime: set({ bell: 1, clear: 0 }),
           demo: set({ bell: 0, clear: 1 }),
         },
         quiz(
@@ -1284,8 +1305,7 @@ export function laterPages(
             ],
             "light",
           ),
-          measure: true,
-          done: b.knob.light === 2,
+          ...watching("-", "D7", b.knob.light === 2),
           success:
             "4.10 V, comfortably above 3.5. This block now works at both ends.",
           demo: () => {
