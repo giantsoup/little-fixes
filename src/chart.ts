@@ -22,7 +22,6 @@ export function recorder(onMove: () => void) {
     rises: number[] = [],
     marks = [0.25, 0.75],
     held = false,
-    moved = false,
     grabbed = -1;
   const x = (t: number) =>
     left + ((t - start()) / trace.span) * (wide - left - 4);
@@ -88,7 +87,7 @@ export function recorder(onMove: () => void) {
   };
   el.addEventListener("pointerdown", (e) => {
     if (!trace.roll) return;
-    held = moved = true;
+    held = true;
     const at = share(e);
     grabbed = Math.abs(at - marks[0]) <= Math.abs(at - marks[1]) ? 0 : 1;
     el.setPointerCapture(e.pointerId);
@@ -111,15 +110,23 @@ export function recorder(onMove: () => void) {
     get held() {
       return held;
     },
-    /** Whether the player has placed a marker on this stretch of paper. */
-    get moved() {
-      return moved;
+    /** What's wrong with the markers. Empty when they sit on two flashes in a row. */
+    stray() {
+      if (rises.length < 2) return "The chart needs two flashes to compare.";
+      const [a, z] = marks.map(time).sort((a, z) => a - z);
+      const on = (t: number) =>
+        rises.some((r) => Math.abs(r - t) < trace.span * 0.005);
+      if (!on(a) || !on(z) || z - a < 0.03)
+        return "Drag A and B to the start of two flashes first.";
+      const between = rises.filter((r) => r > a + 0.03 && r < z - 0.03).length;
+      return between
+        ? "There’s another flash between A and B. Put them on two in a row."
+        : "";
     },
     /** Freezes the paper so the markers can be lined up. */
     hold(on: boolean) {
       held = on;
       if (on) return;
-      moved = false;
       samples = [];
       rises = [];
     },
@@ -127,7 +134,7 @@ export function recorder(onMove: () => void) {
       trace = next;
       samples = [];
       rises = [];
-      held = moved = false;
+      held = false;
       paint();
     },
     add(t: number, v: number) {

@@ -57,10 +57,15 @@ export function beat(
   const edges: number[] = [];
   let was: boolean | undefined,
     clean = true,
+    trip = "",
     least = Infinity,
     most = 0;
   rehearse(k, w, seconds, (r, t) => {
-    if (r.trip || r.undecided.length || r.partly.length) return (clean = false);
+    if (r.trip) {
+      trip = r.trip;
+      return (clean = false);
+    }
+    if (r.undecided.length || r.partly.length) return (clean = false);
     const v = level(r),
       on = v > 1;
     least = Math.min(least, v);
@@ -70,7 +75,7 @@ export function beat(
   });
   const rises = edges.filter((t) => t > 0),
     period = rises.length > 1 ? rises.at(-1)! - rises.at(-2)! : null;
-  return { clean, period, least, most };
+  return { clean, trip, period, least, most };
 }
 
 const within = (lo: number, hi: number) => (v: number) =>
@@ -108,7 +113,7 @@ export function watchTest(
     (r) => r.mA.lamp ?? 0,
     c.flash ? 3.4 : 1.6,
   );
-  if (!seen.clean) return "undecided";
+  if (!seen.clean) return seen.trip || "undecided";
   if (seen.most < 1) return "dark";
   return seen.period &&
     within(0.8, 1.25)(seen.period) &&
@@ -408,7 +413,7 @@ export const sheets: Partial<Record<Kind, Row[]>> = {
   alarm: [1, 2, 3].map((n) =>
     row("run" + n, "Run " + n, "3.5–6.5", "s", ringing, (v) =>
       v < 3.5
-        ? "Too soon. Was the capacitor empty when it started?"
+        ? "Too soon. Multiply R by C, and empty the capacitor before each run."
         : "Too long a nap.",
     ),
   ),

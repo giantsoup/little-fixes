@@ -8,6 +8,7 @@ import {
   type Board,
   type Course,
   type State,
+  type Job,
 } from "./game";
 import {
   cap,
@@ -202,7 +203,7 @@ const work = (...lines: string[]) =>
     .join("") +
   "</div>";
 const near = (v: number | null, want: number) =>
-  v !== null && Math.abs(Math.abs(v) - want) < 0.006;
+  v !== null && Math.abs(v - want) < 0.006;
 
 export function laterPages(
   l: number,
@@ -368,9 +369,13 @@ export function laterPages(
           task: "Put red on D11 and black on D16. Then switch on.",
           highlight: b.red && b.black ? "power" : b.black ? "red" : "black",
           power: true,
-          fail:
-            b.power && b.red && b.black && amps < 0.01
-              ? "Nothing is flowing. The tips have to bridge columns 11 and 16."
+          fail: b.trip
+            ? "That was straight across the supply, so the fuse blew. The tips have to bridge columns 11 and 16."
+            : b.red &&
+                b.black &&
+                !reading("D16", "D11") &&
+                !reading("D11", "D16")
+              ? "The tips have to bridge the gap, one on column 11 and one on column 16."
               : "",
           done: b.power && amps > 4,
           success:
@@ -546,7 +551,7 @@ export function laterPages(
           title: "The toll",
           why: "A <b>diode</b> lets current through one way only, toward the end with the stripe. It keeps a small toll for itself.",
           task: "Measure across it. Put red on E2 and black on E6.",
-          done: near(volts, 0.7) && (volts ?? 0) > 0,
+          done: near(volts, 0.7),
           success:
             "0.70 V. The diode keeps about 0.7 V whenever current passes through it, so the rest of the circuit gets 4.3 V.",
           demo: pair("E6", "E2"),
@@ -1094,7 +1099,10 @@ export function laterPages(
           why: "A <b>NOR</b> gate says yes only when both inputs say no. Here each gate’s answer is one of the other’s inputs, so they argue until they agree.",
           task: "Press the bell.",
           controls: buttons,
-          done: on("bell"),
+          done: on("bell") && !on("clear") && lit,
+          fail: on("clear")
+            ? "Clear is pressed too, and it wins. Let go of clear."
+            : "",
           success:
             "The bell made one gate say no, which let the other say yes. The light is on.",
           demo: set({ bell: 1, clear: 0 }),
@@ -1113,6 +1121,10 @@ export function laterPages(
           task: "Let go of the bell.",
           controls: buttons,
           done: !on("bell") && !on("clear") && c.step === 2 && (lit || c.shown),
+          fail:
+            !lit && !on("bell")
+              ? "Clear made it forget. Let go of clear, press the bell, then let go of that."
+              : "",
           success:
             "Still on. The light’s own “yes” is feeding back and holding it there. The circuit <b>remembers</b>.",
           demo: set({ bell: 0, clear: 0 }),
@@ -1122,7 +1134,8 @@ export function laterPages(
           why: "The clear button feeds the other gate.",
           task: "Press clear.",
           controls: buttons,
-          done: on("clear"),
+          done: on("clear") && !on("bell"),
+          fail: on("clear") && on("bell") ? "Let go of the bell as well." : "",
           success:
             "Off, and it will stay off after you let go. Two gates and two buttons make one <b>bit</b> of memory.",
           demo: set({ bell: 0, clear: 1 }),
@@ -1143,7 +1156,7 @@ export function laterPages(
     }
     case 19: {
       const tested = (column: number) =>
-        b.black === "-" && !!b.red && r.continuity(b.red, "A" + column);
+        b.black === "-" && new RegExp(`^[A-E]${column}$`).test(b.red);
       const step = (
         column: number,
         text: Pick<Card, "title" | "why" | "task" | "success">,
@@ -1312,9 +1325,10 @@ export function opened(s: State, p: Project) {
   );
 }
 /** Where finishing a lesson leads. */
-export function afterLesson(s: State, lesson: number): Project | number {
+export function afterLesson(s: State, lesson: number): Job | number {
   const own = projectAfter(lesson);
   if (own && !s.done.includes(own) && opened(s, own)) return own;
   const next = upNext(s) ?? own!;
+  if (s.done.includes(next)) return `${own ?? next}Lab`;
   return opened(s, next) ? next : lessonFor(next);
 }

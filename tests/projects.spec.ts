@@ -153,8 +153,15 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await expect(row("Across the")).toHaveText("✓");
       await run("knob:signal=0");
     },
-    alarm: async ({ run, fit, act, row }) => {
+    alarm: async ({ run, fit, take, act, row }) => {
       await fit("47000", "C4", "C9");
+      await fit("c100", "D9", "D16");
+      // With no capacitor there's nothing to wait for, and the run still ends.
+      await take("D9");
+      await run("power", "start");
+      await expect(act("start")).toBeEnabled({ timeout: 4000 });
+      await expect(row("Run 1")).toHaveText("✗");
+      await run("power");
       await fit("c100", "D9", "D16");
       await run("power");
       for (const n of [1, 2, 3]) {
@@ -203,7 +210,7 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("useMarks");
       await expect(row("One flash")).toHaveText("✓");
     },
-    jar: async ({ run, fit, row }) => {
+    jar: async ({ run, fit, row }, p) => {
       await fit("10000", "J6", "Q9");
       await run("power");
       for (const _ of [1, 2])
@@ -213,11 +220,12 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
             "knob:keyB=" + (n >> 1),
             "checkKeys",
           );
+      await expect(p.locator("#note .mark.no")).toHaveCount(0);
       await expect(row("Both keys")).toHaveText("✓");
     },
     doorbell: async ({ run, fit, row }) => {
       await fit("wire", "G5", "G10");
-      await fit("wire", "G8", "G7");
+      await fit("wire", "I8", "I7");
       await run("power", "knob:clear=1", "knob:clear=0");
       await run("knob:bell=1", "knob:bell=0", "knob:bell=1", "knob:bell=0");
       await run("knob:clear=1", "knob:clear=0");
@@ -339,6 +347,43 @@ test("Detailed fetches a gadget only when it's needed, and a failed download doe
   await run("power");
   await expect(p.locator("#artLoading progress")).toBeVisible();
   await expect(p.locator("#artLoading")).toBeHidden({ timeout: 8000 });
+});
+
+/** Opens a lesson and shows every step before `step`. */
+async function openStep(p: Page, k: Project, step: number) {
+  const b = bench(p);
+  await arrive(p, k);
+  await b.turn(chapterOf(k));
+  await b.run("lesson:" + (projects.indexOf(k) + 6));
+  for (let i = 0; i < step; i++) await b.run("showLesson", "advance");
+  return b;
+}
+
+test("a lesson's meter check wants the red and black tips the right way round", async ({
+  page: p,
+}) => {
+  const { run, act } = await openStep(p, "music", 0);
+  await run("showLesson", "advance");
+  const put = async (lead: string, hole: string) => {
+    if (!/active/.test((await act(lead).getAttribute("class")) ?? ""))
+      await run(lead);
+    await run("@" + hole);
+  };
+  await put("red", "-");
+  await put("black", "E7");
+  await expect(p.locator("body")).toContainText(/[-−]2\.50/);
+  await expect(act("advance")).toHaveCount(0);
+  await put("red", "E7");
+  await put("black", "-");
+  await expect(act("advance")).toBeVisible();
+});
+
+test("lesson 18 isn't fooled by pressing both buttons", async ({ page: p }) => {
+  const { run, act } = await openStep(p, "doorbell", 0);
+  await run("knob:clear=1", "knob:bell=1");
+  await expect(p.locator("#note")).toContainText("Clear is pressed too");
+  await run("knob:clear=0");
+  await expect(act("advance")).toBeVisible();
 });
 
 test("later chapters stay locked, and the jukebox can be haunted again", async ({

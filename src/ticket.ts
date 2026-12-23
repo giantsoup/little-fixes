@@ -222,7 +222,7 @@ export const pages: Partial<Record<Kind, Page>> = {
     hints: [
       "The light flickers because each gate has one input connected to nothing.",
       "Each NOR gate’s output should go to the other gate’s free input.",
-      "Add two jumpers. G5 to G10, and G8 to G7.",
+      "Add two jumpers. G5 to G10, and I8 to I7.",
     ],
   },
   jukebox: {
@@ -454,7 +454,7 @@ function sheet(k: Kind, b: Board, news: string[]) {
       (unit.startsWith("of")
         ? goal
         : `${goal} ${goal === "measure it" ? "" : unit}`);
-    return `<tr class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${known ? tick(ok(v)) : ""}</td></tr>`;
+    return `<tr class="${news.includes(key) ? "fresh" : ""}"><td>${label}${wants ? `<small>${wants}</small>` : ""}</td><td>${known ? value : "—"}</td><td>${!known ? "" : unit === "of 2" && v === 1 ? '<i class="mark half" title="One more to go">✓</i>' : tick(ok(v))}</td></tr>`;
   }).join("");
   const { total, lamp, other } = b.sheet;
   if (k === "lantern" && total > 5 && lamp)

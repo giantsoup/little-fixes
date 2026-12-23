@@ -399,6 +399,7 @@ function describe() {
       "Move " +
       nameOf(moving) +
       " to a free contact. " +
+      (p?.kind === "diode" ? btn("flip", "Turn around") : "") +
       btn("remove", "Return to bin") +
       btn("cancel", "Cancel")
     );
@@ -789,7 +790,9 @@ const animated = () =>
   !document.hidden &&
   b.power &&
   lively(cast()) &&
-  (res.undecided.length > 0 || b.parts.some((p) => p.kind === "cap"));
+  (!!b.knob.start ||
+    res.undecided.length > 0 ||
+    b.parts.some((p) => p.kind === "cap"));
 function run() {
   if (loop || !(animated() || (finale && s.shelf && !document.hidden))) return;
   before = performance.now();
@@ -879,7 +882,8 @@ function clearRuns() {
 }
 function woke(t: number) {
   const up = (res.voltage("wake", "-") ?? 0) >= wakeAt;
-  if (!up && t < 14) return false;
+  // Without a capacitor there’s nothing to wait for.
+  if (!up && t < 14 && b.parts.some((p) => p.kind === "cap")) return false;
   b.knob.start = 0;
   if (!up) {
     toast("It never reached 3.2 V. Check the path from Start to Wake.");
@@ -2040,9 +2044,8 @@ function action(act: string) {
           "Hold the chart, then drag A and B to the start of two flashes.",
         );
       const gap = chart.gap();
-      if (!chart.moved)
-        return toast("Drag A and B to the start of two flashes first.");
-      if (gap < 0.03) return toast("Drag A and B apart first.");
+      const stray = chart.stray();
+      if (stray) return toast(stray);
       b.sheet.period = gap;
       beep(700, 0.12);
       break;
@@ -2418,7 +2421,7 @@ function runTests() {
     if (want !== c.flash)
       wrong ||= `Read the ticket again. ${when} asks for the wrong thing.`;
     else if (!right)
-      wrong ||= `${when}: ${saw === "undecided" ? "an input is undecided or half on" : saw === "dark" ? "the lamp stayed dark" : "the lamp didn’t rest or flash as asked"}.`;
+      wrong ||= `${when}: ${{ undecided: "an input is undecided or half on.", dark: "the lamp stayed dark.", flash: "the lamp flashed.", wrong: "the lamp didn’t rest or flash as asked." }[saw] ?? saw}`;
   }
   beep(wrong ? 150 : 880, 0.25);
   if (wrong) toast(wrong);

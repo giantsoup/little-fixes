@@ -110,7 +110,7 @@ export const fixes: Record<string, () => Part[]> = {
       "doorbell",
       board("doorbell").parts,
       [],
-      [edge("x", "G5", "G10"), edge("y", "G8", "G7")],
+      [edge("x", "G5", "G10"), edge("y", "I8", "I7")],
     ),
   jukebox: () => jukebox([]),
   watch: () => night(22000),
@@ -411,19 +411,22 @@ test("overloads blame the part that's really unprotected, and two blocked parts 
 
 test("night watch: one gate driving the timer's reset pin is a fair design", () => {
   const b = board("watch");
-  b.parts = [
-    ...b.parts.filter((p) => p.id !== "re"),
-    edge("top", "P5", "A8", 22000),
-    edge("sn", "sensor", "B8"),
-    edge("d", "C8", "G1"),
-    edge("set", "set", "G2"),
-    edge("pd", "J2", "Q5", 10000),
-    edge("n1", "G3", "I12"),
-    edge("rb", "I11", "I13", 1000),
-    edge("b", "H13", "D15"),
-    edge("e", "D16", "Q14"),
-    edge("l", "lampK", "A14"),
-  ];
+  b.parts = rewire(
+    "watch",
+    b.parts,
+    ["re"],
+    [
+      edge("top", "P5", "A8", 22000),
+      edge("sn", "sensor", "B8"),
+      edge("d", "C8", "G1"),
+      edge("set", "set", "G2"),
+      edge("pd", "J2", "Q5", 10000),
+      edge("n1", "G3", "I12"),
+      edge("rb", "I11", "E15", 1000),
+      edge("e", "D16", "Q14"),
+      edge("l", "lampK", "A14"),
+    ],
+  );
   assert.deepEqual(
     spec.map((c) => watchTest(b, c)),
     ["dark", "dark", "dark", "dark", "dark", "flash"],
@@ -439,4 +442,18 @@ test("jukebox: a new haunting never repeats the last one", () => {
     assert.notEqual(next[0], next[1]);
     last = next;
   }
+});
+
+test("night watch: a trip is named, not called half on", () => {
+  const b = board("watch");
+  b.parts = night(22000).filter((p) => p.id !== "rb");
+  b.parts.push(edge("rb", "I6", "I13"));
+  b.power = true;
+  assert.match(
+    watchTest(
+      b,
+      spec.find((c) => c.flash)!,
+    ),
+    /overload|resistor/i,
+  );
 });

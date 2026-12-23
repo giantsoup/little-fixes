@@ -24,6 +24,7 @@ import {
   lessonFor,
   names as gadgetNames,
   projectAfter,
+  type Project,
 } from "./jobs";
 import { calculation, inRange, resistorVolts, targetMA } from "./resistance";
 
@@ -1079,6 +1080,7 @@ function ending(s: State, l: number) {
     l,
   );
   return typeof next === "string"
-    ? (next === projectAfter(l) ? "Go to " : "Back to ") + gadgetNames[next]
+    ? (next === projectAfter(l) ? "Go to " : "Back to ") +
+        gadgetNames[next.replace("Lab", "") as Project]
     : "Lesson " + next + " · " + titles[next - 1];
 }
