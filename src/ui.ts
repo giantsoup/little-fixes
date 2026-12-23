@@ -1,3 +1,4 @@
+import type { Guide } from "./repair-guide";
 import {
   BookA,
   Search,
@@ -208,6 +209,10 @@ export function schematic(b: Board, radio: boolean, compare = false) {
  <text x="${b.reverse ? 77 : 163}" y="67">LED</text>${compare ? '<text x="120" y="20">M</text>' : ""}
  ${b.branch ? '<text x="164" y="144">330 Ω</text>' : ""}</g></svg>`;
 }
+export function guideCard(g: Guide) {
+  return `<div class="repairGuide small" role="status"><span class="eyebrow">Step ${g.step} of ${g.total}</span><b>${escape(g.title)}</b>${escape(g.text)}</div>`;
+}
+
 export function note(
   s: State,
   b: Board,
@@ -216,6 +221,7 @@ export function note(
   hints: string[],
   reveal: string,
   schem: boolean,
+  guide?: Guide,
 ) {
   if (s.collapsed) return ib("collapse", "Open notebook", "PanelLeftOpen");
   const j = s.job,
@@ -345,7 +351,7 @@ export function note(
     html +=
       "<p>" +
       (radio
-        ? "Rebuild the radio’s power indicator. Aim for 4–5 mA through its LED. Pick a part and tap two contacts. Power on, select V and probe both ends of the resistor."
+        ? "Rebuild the radio’s power indicator. Pick a part and tap two contacts."
         : "“He used to wink when I turned him on.” Find the misplaced jumper and get the eye glowing.") +
       "</p>";
   html +=
@@ -369,6 +375,7 @@ export function note(
       )
     );
   if (radio) {
+    if (guide && !pass) html += guideCard(guide);
     html += btn("calc", "Resistor calculator", "under wide", "Calculator");
     html +=
       "<small>LED drop 2 V · " +
@@ -376,7 +383,7 @@ export function note(
       "</small>";
     if (!b.guess && !b.measured)
       html +=
-        '<h3 class="small">Predict the resistor voltage</h3><div class="row">' +
+        '<h3 class="small">Optional prediction · resistor voltage</h3><div class="row">' +
         ["0 V", "2 V", "3 V", "5 V"]
           .map((v) => btn("guess:" + v, v, "soft small"))
           .join("") +
@@ -395,7 +402,7 @@ export function note(
   if (pass)
     return (
       html +
-      "<h3>It works!</h3>" +
+      (guide ? guideCard(guide) : "<h3>It works!</h3>") +
       btn("stamp", "Stamp ticket", "orange wide", "Check")
     );
   html += '<div class="rule"></div>';

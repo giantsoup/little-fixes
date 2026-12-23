@@ -1319,7 +1319,7 @@ main:not(.course) .feedback {
   white-space: normal;
 }
 .course .cue,
-.course .terminal.target {
+.terminal.target {
   outline: 3px solid #ff8a39;
   box-shadow: 0 0 0 5px #fff5ce;
 }
@@ -1582,7 +1582,7 @@ main:not(.course) .feedback {
   padding: 6px 5px;
   font-size: 0.94em;
 }
-#note .owlGuide {
+#note .repairGuide {
   padding: 10px 12px;
   background: #dceddb;
   color: #163f35;
@@ -1590,14 +1590,14 @@ main:not(.course) .feedback {
   border-radius: 5px;
   line-height: 1.4;
 }
-.owlTest {
+.repairTest {
   display: grid;
   gap: 8px;
 }
 .sheet tr[aria-current="step"] {
   background: #20644d1c;
 }
-.owlGuide b {
+.repairGuide b {
   display: block;
   font-size: 1.15em;
   margin-bottom: 3px;

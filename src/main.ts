@@ -82,7 +82,8 @@ import {
 } from "./jobs";
 import { lessonEvent, lessonKind, opened, remembers, upNext } from "./advanced";
 import { recorder } from "./chart";
-import { owlGuide, pages, ticket, titleOf } from "./ticket";
+import { repairGuide, type Guide } from "./repair-guide";
+import { pages, ticket, titleOf } from "./ticket";
 import { titles } from "./lessons";
 import { btn, ib, icon, sample, note, escape, ohm, binName, css } from "./ui";
 import { scene } from "./scene";
@@ -181,7 +182,7 @@ const group = (id: string) =>
       : (id[0] < "F" ? "T" : "B") + id.slice(1);
 const partAt = (id: string) => b.parts.find((p) => p.a === id || p.b === id);
 const selectedPart = () => b.parts.find((p) => p.id === selected);
-let owlStep: ReturnType<typeof owlGuide> | undefined,
+let repairStep: Guide | undefined,
   lessonView: ReturnType<typeof courseView> | undefined,
   backup: State | undefined;
 const learning = () => s.job === "lesson";
@@ -724,7 +725,10 @@ function update(persist = true) {
       s.step = 3;
     if (s.step === 3 && res.ledMA > 0.1) s.step = 4;
   }
-  owlStep = s.job === "owl" ? owlGuide(b, res) : undefined;
+  repairStep =
+    (sheeted() || s.job === "radio") && !free()
+      ? repairGuide(k, b, res, chart.held)
+      : undefined;
   lessonView = learning() ? courseView(s, b, res, memory) : undefined;
   main.className =
     (s.shelf ? "shop " : "") +
@@ -762,13 +766,14 @@ function update(persist = true) {
   notebook.classList.toggle("sheeted", sheeted());
   notebook.dataset.job =
     learning() && s.course.lesson < 8 && !at(4) ? "lesson" : k;
-  const oldGuide = notebook.querySelector(".owlGuide")?.textContent;
+  const oldGuide = notebook.querySelector(".repairGuide")?.textContent;
+  const hadStamp = !!notebook.querySelector('[data-act="stamp"]');
   const previous = notebook.querySelector(".feedback")?.textContent;
   notebook.innerHTML =
     lessonView?.html ??
     (sheeted() && !s.collapsed
       ? ticket(s, b, {
-          owl: owlStep,
+          guide: repairStep,
           schem: showDiagram,
           legs: showLegs,
           twenty,
@@ -777,7 +782,16 @@ function update(persist = true) {
           news,
           line: doing(),
         })
-      : note(s, b, pass(), res.ledMA, hints(), reveal, showDiagram));
+      : note(
+          s,
+          b,
+          pass(),
+          res.ledMA,
+          hints(),
+          reveal,
+          showDiagram,
+          repairStep,
+        ));
   if (lessonView) linkTerms(notebook, s.course.lesson);
   $("chart")?.append(chart.el);
   chart.paint();
@@ -806,11 +820,35 @@ function update(persist = true) {
         );
   }
   const guideChanged =
-    notebook.querySelector(".owlGuide")?.textContent !== oldGuide;
-  if (!s.shelf && (!owlStep || guideChanged))
+    notebook.querySelector(".repairGuide")?.textContent !== oldGuide;
+  const stamp = notebook.querySelector('[data-act="stamp"]');
+  if (!s.shelf && stamp && !hadStamp)
+    stamp.scrollIntoView({ block: "nearest" });
+  else if (
+    !s.shelf &&
+    guideChanged &&
+    !stamp &&
+    oldGuide &&
+    s.job === "watch" &&
+    repairStep &&
+    !b.trip
+  ) {
+    // Let the learner work down the table without jumping back to the controls.
     notebook
-      .querySelector(owlStep ? '.owlTest, [data-act="stamp"]' : "tr.fresh")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      .querySelector(
+        repairStep.step === 7
+          ? '[data-act="runTests"]'
+          : 'tr[aria-current="step"]',
+      )
+      ?.scrollIntoView({ block: "nearest" });
+  } else if (!s.shelf && guideChanged && !stamp) {
+    const group = notebook.querySelector(".repairTest");
+    const target =
+      group && group.clientHeight <= notebook.clientHeight
+        ? group
+        : notebook.querySelector(".repairGuide");
+    target?.scrollIntoView({ block: "nearest" });
+  }
   layout();
   if (persist) save();
   run();
@@ -1137,7 +1175,7 @@ function simpleSize(k: Kind) {
 const spotAt = (x: number, y: number) =>
   `left:${50 + (x / 45) * 100}%;top:${50 + (y / boardTall(cast())) * 100}%`;
 function markers() {
-  let targets: string[] = lessonView?.card.targets ?? owlStep?.targets ?? [];
+  let targets: string[] = lessonView?.card.targets ?? repairStep?.targets ?? [];
   if (practice())
     targets = [
       ["E11"],

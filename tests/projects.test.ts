@@ -1,3 +1,4 @@
+import { repairGuide } from "../src/repair-guide";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -648,4 +649,164 @@ test("curtain: two buttons, two directions, and never both", () => {
   // A weaker push leaves a transistor half on.
   const weak = ohms(b.parts, "z", 10000);
   assert.notEqual(works("curtain", { ...b, parts: weak }), "");
+});
+test("repair guides follow the checks still missing after power cycling or resuming", () => {
+  for (const k of projects.slice(2)) {
+    const b = board(k);
+    b.parts = fixes[k]();
+    const rows = sheets[k]!;
+    const guide = () => repairGuide(k, b, bench(k, b))!;
+    assert.equal(guide().step, k === "owl" ? 2 : 1, k);
+    b.power = true;
+    const valid = [0, 1, 2, 3, 3.3, 4, 4.5, 5, 20, 40, 60, -4.5];
+    for (const row of rows) {
+      const value = valid.find((v) => row.ok(v));
+      assert.notEqual(value, undefined, k + " " + row.key);
+      b.sheet[row.key] = value!;
+    }
+    if (k === "watch")
+      for (const { key } of rows) b.sheet["e" + key.slice(1)] = 1;
+    assert.equal(proven(k, b), true, k);
+    assert.equal(guide().step, guide().total, k);
+    b.power = false;
+    assert.equal(proven(k, b), false, k);
+    assert.match(guide().text, /Turn on/i, k);
+    b.power = true;
+    for (const { key } of rows) {
+      const saved = b.sheet[key];
+      delete b.sheet[key];
+      assert.equal(proven(k, b), false, k + " " + key);
+      assert.equal(guide().row, key, k + " " + key);
+      assert.doesNotMatch(
+        guide().text,
+        /undefined|NaN|Stamp ticket/,
+        k + " " + key,
+      );
+      b.sheet[key] = saved;
+    }
+  }
+});
+
+test("the music box needs reconnecting even when both readings passed", () => {
+  const b = board("music");
+  b.parts = fixes.music();
+  Object.assign(b, { power: true, mode: "V", red: "boxA", black: "-" });
+  const guide = () => {
+    const r = bench("music", b);
+    observe("music", b, r);
+    return repairGuide("music", b, r)!;
+  };
+  assert.match(guide().text, /Unplug the music box/);
+  b.out = "box";
+  assert.match(guide().text, /Plug in the music box/);
+  assert.equal(proven("music", b), false);
+  b.out = "";
+  guide();
+  assert.equal(proven("music", b), true);
+});
+
+test("cookie jar instructions never suggest repeating the same pair", () => {
+  const b = board("jar");
+  b.parts = fixes.jar();
+  b.power = true;
+  for (let i = 1; i <= 8; i++) {
+    const g = repairGuide("jar", b, bench("jar", b))!;
+    assert.equal(g.step, i);
+    const [, a, z] = g.row!;
+    b.knob = { keyA: Number(a), keyB: Number(z) };
+    assert.equal(checkKeys(b, bench("jar", b)), "right");
+  }
+  assert.equal(proven("jar", b), true);
+  b.sheet.k11 = 1;
+  b.sheet.last = 4;
+  assert.match(repairGuide("jar", b, bench("jar", b))!.text, /different pair/);
+});
+
+test("clock guide's probe targets actually record each measurement", () => {
+  const b = board("clock");
+  b.parts = fixes.clock();
+  b.power = true;
+  b.knob.signal = 1;
+  for (const key of ["signal", "lamp", "across"]) {
+    b.red = b.black = "";
+    const g = repairGuide("clock", b, bench("clock", b))!;
+    [b.red, b.black] = g.targets;
+    assert.deepEqual(observe("clock", b, bench("clock", b)), [key]);
+  }
+  assert.match(
+    repairGuide("clock", b, bench("clock", b))!.text,
+    /Chime to Off/,
+  );
+  b.knob.signal = 0;
+  observe("clock", b, bench("clock", b));
+  assert.ok(proven("clock", b));
+});
+
+test("a working torch with two 1 kΩ resistors can record its 4.6 mA and finish", () => {
+  const b = board("torch");
+  b.parts = rewire(
+    "torch",
+    fixes.torch(),
+    ["r"],
+    [edge("r1", "D2", "D7", 1000), edge("r2", "C7", "C2", 1000)],
+  );
+  b.power = true;
+  assert.equal(works("torch", b), "");
+  [b.red, b.black] = repairGuide("torch", b, bench("torch", b))!.targets;
+  for (const reverse of [0, 1, 0]) {
+    b.knob.reverse = reverse;
+    observe("torch", b, bench("torch", b));
+  }
+  near(b.sheet.forward, 4.6);
+  assert.ok(proven("torch", b));
+});
+
+test("the curtain guide corrects reversed probes and releases Open before Close", () => {
+  const b = board("curtain");
+  b.parts = fixes.curtain();
+  Object.assign(b, {
+    power: true,
+    knob: { open: 1 },
+    red: "motorR",
+    black: "motorL",
+  });
+  const memory = live();
+  const guide = () => {
+    const r = run("curtain", b, memory, 0.1);
+    observe("curtain", b, r);
+    return repairGuide("curtain", b, r)!;
+  };
+  [b.red, b.black] = guide().targets;
+  assert.deepEqual([b.red, b.black], ["motorL", "motorR"]);
+  assert.match(guide().text, /Let go under Open/);
+  b.knob.open = 0;
+  assert.match(guide().text, /Hold Close/);
+  b.knob.close = 1;
+  assert.match(guide().text, /Let go for both/);
+  assert.equal(proven("curtain", b), false);
+  b.knob.close = 0;
+  guide();
+  assert.ok(proven("curtain", b));
+});
+
+test("the moth guide follows the missing light level when tested out of order", () => {
+  const b = board("moth");
+  b.parts = fixes.moth();
+  b.power = true;
+  b.mode = "C";
+  const guide = () => {
+    const r = bench("moth", b);
+    observe("moth", b, r);
+    return repairGuide("moth", b, r)!;
+  };
+  assert.match(guide().text, /Select V/);
+  b.mode = "V";
+  [b.red, b.black] = guide().targets;
+  b.knob.light = 2;
+  assert.match(guide().text, /Blind to Open/);
+  b.knob.light = 0;
+  assert.match(guide().text, /Blind to Half/);
+  b.knob.light = 1;
+  guide();
+  assert.ok(proven("moth", b));
 });

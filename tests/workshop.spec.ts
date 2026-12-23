@@ -81,6 +81,7 @@ const ui = (p: Page) => {
     await drag("E11", "E16");
     await touch("power");
     await step("4.41 mA");
+    await step("Drag red to D2 and black to D7");
     await touch("red");
     await tap("D2");
     await tap("D7");

@@ -1,18 +1,18 @@
 import type { Kind } from "./cast";
 import type { Board, State } from "./game";
-import type { Result } from "./circuit";
-import {
-  charted,
-  filled,
-  owlDrops,
-  proven,
-  sheets,
-  spec,
-  works,
-} from "./bench";
+import type { Guide } from "./repair-guide";
+import { charted, proven, sheets, spec } from "./bench";
 import { diagram, hasDiagram, pinout } from "./diagrams";
 import { fixtures, jukeFaults, projects, type Project } from "./jobs";
-import { btn, escape, feedback, ib, knobs, predictionFeedback } from "./ui";
+import {
+  btn,
+  escape,
+  guideCard,
+  feedback,
+  ib,
+  knobs,
+  predictionFeedback,
+} from "./ui";
 
 type Prediction = {
   ask: string;
@@ -27,8 +27,6 @@ type Page = {
   quote: string;
   brief: string;
   predict?: Prediction;
-  /** How the test sheet gets filled in. */
-  how?: string;
   hints: [string, string, string];
 };
 const seen = (key: string) => (b: Board) => b.sheet[key] !== undefined;
@@ -62,9 +60,8 @@ export const pages: Partial<Record<Kind, Page>> = {
       options: ["About 4 mA", "A lot more"],
       answer: "A lot more",
       known: seen("total"),
-      why: "The supply feeds every path, including one that does nothing useful.",
+      why: "The original lantern fed an extra path that did nothing useful.",
     },
-    how: "Break the loop, bridge the gap with the probes on mA, and the sheet notes the reading.",
     hints: [
       "Measure the total first. Lift the red lead out of A2, then put red on +5 V and black on A2’s strip.",
       "The lamp takes 4.41 mA. Subtract that from the total. Which other parts touch the same strip as the 680 Ω resistor?",
@@ -83,7 +80,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => seen("alone")(b) && seen("loaded")(b),
       why: "The box gives current a second path beside the lower resistor, so the lower share shrinks.",
     },
-    how: "Keep the probes on Box + and 0 V, with the box unplugged and then connected.",
     hints: [
       "You need a divider. The upper resistor goes from +5 V to Box +, and the lower one from Box + to 0 V.",
       "The lower one should be about twice the upper one. If the voltage sags with the box connected, use smaller values.",
@@ -103,7 +99,6 @@ export const pages: Partial<Record<Kind, Page>> = {
         seen("forward")(b) && b.parts.some((p) => p.kind === "diode"),
       why: "The diode keeps 0.7 V, so the resistor gets 2.3 V rather than 3 V.",
     },
-    how: "Put the probes on either side of the resistor. The sheet works out the current. Then turn the batteries around and back.",
     hints: [
       "A diode in the loop blocks backwards current. The stripe faces 0 V.",
       "Now the resistor gets 5 − 2 − 0.7 = 2.3 V. Divide that by 0.0045 A and pick the nearest part.",
@@ -120,9 +115,8 @@ export const pages: Partial<Record<Kind, Page>> = {
       options: ["Yes", "No"],
       answer: "No",
       known: (b) => (b.sheet.most ?? 0) > 5 || b.sheet.batch === 20,
-      why: "At 5.25 V with a low resistor it reaches 5.03 mA.",
+      why: "With the original 680 Ω resistor at −5% and the supply at 5.25 V, the current reaches 5.03 mA.",
     },
-    how: "Set the supply and the resistor to the worst pair at each end. Then build twenty.",
     hints: [
       "Find the brightest badge first. Set the supply and the resistor to whatever pushes the most current.",
       "680 Ω goes just over 5 mA and 1 kΩ falls under 3 mA. The answer is between them.",
@@ -141,7 +135,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: () => true,
       why: "Between 2 and 3 V the moth might do either. Aim well past the limit.",
     },
-    how: "Keep the probes on Moth in and 0 V while you move the blind.",
     hints: [
       "Measure from Moth in to 0 V with the blind open, half shut and shut. Which reading is wrong?",
       "The sensor is 1 kΩ in bright light, 5 kΩ in the evening and 100 kΩ in the dark. Its partner should sit between 5 and 100 kΩ.",
@@ -154,7 +147,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       "The chime signal is there. It just isn’t strong enough for the lamp.",
     brief:
       "The lamp takes 40 mA. The chime signal can give 5 mA at most. Let the transistor carry the lamp’s current.",
-    how: "With the chime on, measure across the base resistor, then Lamp + to Lamp −, then collector to emitter. Turn the chime off last.",
     hints: [
       "The lamp goes between +5 V and the transistor’s collector. The emitter goes to 0 V.",
       "The chime feeds the base through a resistor. (5 − 0.7) ÷ R should be over 0.8 mA with room to spare, and under 5 mA.",
@@ -173,7 +165,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => b.measured,
       why: "It started part full, so it had less filling to do.",
     },
-    how: "Each press of Start fills in one run.",
     hints: [
       "Start goes through a resistor to Wake. A capacitor goes from Wake to 0 V.",
       "Reaching 3.2 V takes about R × C. You want close to 5 seconds. 100 µF is 0.0001 F.",
@@ -193,7 +184,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => (b.sheet.period ?? 0) > 0.5,
       why: "The capacitor fills and empties through it, so each beat takes longer.",
     },
-    how: "Put the probes on pins 8 and 1. Then hold the chart, drag A and B to the start of two flashes, and record.",
     hints: [
       "Measure from pin 8 to pin 1. If the chip has no power, look closely at the jumper to pin 8.",
       "Pin 8 is E6. Once it runs, one beat takes 0.693 × (10,000 + 2 × R) × 0.00001 seconds. What should R be?",
@@ -206,7 +196,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       "It should take both of us. Sometimes it opens when the cat walks past.",
     brief:
       "Only both keys together should open it. Check every pair twice, since one lucky pass proves nothing.",
-    how: "Set the keys, then check the pair. Come back to each pair for its second check.",
     hints: [
       "Hold key A and leave key B alone. Watch the lock for a few seconds.",
       "One input has a resistor holding it at 0 V when its key is released. The other has nothing.",
@@ -225,7 +214,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: seen("both"),
       why: "Clear forces the light’s own gate to say no, whatever the bell does. Whichever button you let go last decides what’s remembered.",
     },
-    how: "Press Clear once, then follow the lines from the top.",
     hints: [
       "The light flickers because each gate has one input connected to nothing.",
       "Each NOR gate’s output should go to the other gate’s free input.",
@@ -237,7 +225,6 @@ export const pages: Partial<Record<Kind, Page>> = {
     quote: "Three people have fixed it. That’s rather the problem.",
     brief:
       "It should flash once a second with a coin in, and rest without one. Two things are wrong. Find both, name them, then fix them.",
-    how: "Name both faults, fix them, put a coin in, then test.",
     hints: [
       "Split it in half. Is pin 3 of the 555 ticking once a second? That tells you which side to search.",
       "Check that each chip has 5 V between its power legs. Then check each input, the LED’s direction, and every plug against its strip.",
@@ -269,7 +256,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => seen("died")(b) || seen("kick")(b),
       why: "A coil pushes back against any sudden change. With nowhere to go, its push climbs past 40 V.",
     },
-    how: "Turn her on and put the probes on Motor + and Motor −. Then turn her off. The sheet catches the highest voltage by itself.",
     hints: [
       "It only goes wrong as she stops. Where can the motor’s current go once the transistor has let go?",
       "Give it a loop of its own. A diode across the motor does that, and stays out of the way while she spins. Which end should face +5 V?",
@@ -288,7 +274,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => (b.sheet.pulses ?? 0) > 5,
       why: "Each pulse gets shorter, and so does each gap. The share of time spent on hasn’t changed.",
     },
-    how: "Switch on, watch the chart, then run a lap to fill in the sheet.",
     hints: [
       "Follow the transistor’s base back through its resistor and the blue jumper. What is it listening to?",
       "One beat takes 0.693 × (R1 + 2 × R2) × C, and the motor is on for (R1 + R2) ÷ (R1 + 2 × R2) of it. R1 is 10 kΩ. Work out the share for each R2 in the bins.",
@@ -308,7 +293,6 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: seen("both"),
       why: "All four transistors switch on, and each side becomes a path straight from +5 V to 0 V.",
     },
-    how: "Put red on Motor 1 and black on Motor 2, and leave them there. Hold Open, let go, then hold Close.",
     hints: [
       "The board is nearly a mirror image. Compare the half that works with the half that doesn’t, one connection at a time.",
       "Three things on the right have no twin on the left: the resistor from Open to its transistor, that transistor’s path to 0 V, and the long resistor that wakes the top transistor on the other side.",
@@ -514,7 +498,7 @@ function controls(k: Kind, b: Board, twenty: number[]) {
 const tick = (ok: boolean) =>
   `<i class="mark ${ok ? "ok" : "no"}">${ok ? "✓" : "✗"}</i>`;
 function sheet(k: Kind, b: Board, news: string[], active?: string) {
-  if (k === "watch") return watchSheet(b);
+  if (k === "watch") return watchSheet(b, active);
   let comment = "";
   const rows = sheets[k]!.map(({ key, label, goal, unit, ok, miss }) => {
     const v = b.sheet[key],
@@ -541,18 +525,19 @@ function sheet(k: Kind, b: Board, news: string[], active?: string) {
   return `<table class="sheet"><caption>Test sheet</caption>${rows}</table>${comment ? `<p class="small miss">${comment}</p>` : ""}`;
 }
 /** The last job's sheet starts blank. The player writes what each case should do. */
-function watchSheet(b: Board) {
+function watchSheet(b: Board, active?: string) {
   const rows = spec.map(({ light, set }) => {
     const key = `${light}${set}`,
       want = b.sheet["e" + key],
       got = b.sheet["r" + key];
-    return `<tr><td>${["Bright", "Evening", "Dark"][light]}<small>watch ${set ? "set" : "off"}</small></td><td>${btn("expect:" + key, want ? ["", "Dark", "Flash"][want] : "Lamp ?", want === 2 ? "dark" : "soft")}</td><td>${got === undefined ? "" : tick(got === 1)}</td></tr>`;
+    return `<tr${active === "r" + key ? ' aria-current="step"' : ""}><td>${["Bright", "Evening", "Dark"][light]}<small>watch ${set ? "set" : "off"}</small></td><td>${btn("expect:" + key, want ? ["", "Dark", "Flash"][want] : "Lamp ?", want === 2 ? "dark" : "soft")}</td><td>${got === undefined ? "" : tick(got === 1)}</td></tr>`;
   });
   const ready = spec.every(({ light, set }) => b.sheet[`e${light}${set}`]);
   return `<table class="sheet"><caption>Your tests</caption>${rows.join("")}</table>${btn("runTests", "Run my tests", "soft wide", undefined, ready ? "" : "disabled")}${ready ? "" : '<p class="small">Tap each line to say what the lamp should do.</p>'}`;
 }
 
 function payoff(k: Kind, b: Board) {
+  if (k === "owl") return "All four checks passed.";
   if (k === "lantern")
     return "A 2,000 mAh battery used to last about 102 hours. Now it lasts about 453.";
   if (k === "jukebox")
@@ -570,103 +555,8 @@ function payoff(k: Kind, b: Board) {
   return "Every line on the sheet passes.";
 }
 
-/** Follow the player's wiring and completed tests, in either test order. */
-export function owlGuide(b: Board, r: Result) {
-  const rows = sheets.owl!;
-  const pending = rows.findIndex(
-    ({ key, ok }) => b.sheet[key] === undefined || !ok(b.sheet[key]),
-  );
-  const titles = [
-    "Light both eyes",
-    "Measure amber",
-    "Measure blue",
-    "Test blue alone",
-    "Test amber alone",
-    "Finish the repair",
-  ];
-  const step = works("owl", b) ? 1 : pending < 0 ? 6 : pending + 2;
-  const guide = (text: string, targets: string[] = []) => ({
-    step,
-    title: titles[step - 1],
-    text,
-    targets,
-    row: rows[step - 2]?.key,
-  });
-  if (b.trip) return guide(b.trip);
-  if (step === 1) {
-    if (b.out)
-      return guide(
-        `Tap Plug in ${b.out}. Turn off the power before changing the wiring.`,
-      );
-    if (b.power)
-      return guide(
-        "Check the currents below the board. Each eye needs 4–5 mA. Turn off the power to change the wiring.",
-      );
-    return guide(
-      "Give each eye its own resistor and a path back to 0 V. Aim for 4–5 mA each. Need help? Open a hint below.",
-    );
-  }
-  if (b.out)
-    return guide(
-      `Tap Plug in ${b.out}. ` +
-        (step === 6
-          ? "Both eyes must be lit to stamp the ticket."
-          : step <= 3
-            ? "Measure with both eyes connected."
-            : "Reconnect both eyes before the next test."),
-    );
-  if (step <= 3 && b.mode !== "V")
-    return guide(
-      "Select V on the meter. The sheet divides the voltage across the resistor by its resistance to find the current.",
-    );
-  if (!b.power)
-    return guide("Turn on the 5 V supply with both eyes connected.");
-  if (step === 6)
-    return guide(
-      "It works! All four checks passed. Tap Stamp ticket to finish.",
-    );
-  if (step <= 3) {
-    const eye = step === 2 ? "amber" : "blue";
-    const group = owlDrops(b, r, eye)[0];
-    if (!group)
-      return guide(
-        `Measure the voltage across the resistors in the ${eye} path with both eyes plugged in.`,
-      );
-    const [p] = group;
-    // Prefer open holes on the same strips, even when the resistor is reversed.
-    const hole = (id: string) =>
-      [...(id[0] <= "E" ? "EDCBA" : "FGHIJ")]
-        .map((row) => row + id.slice(1))
-        .find((h) => !b.parts.some((part) => part.a === h || part.b === h)) ??
-      id;
-    const [hot, cold] =
-      (r.voltage(p.a, p.b) ?? 0) >= 0 ? [p.a, p.b] : [p.b, p.a];
-    const red = hole(hot),
-      black = hole(cold);
-    const part =
-      group.length === 1 ? `${p.ohms} Ω resistor` : "parallel resistors";
-    const expected = `Expect ${Math.abs(r.voltage(hot, cold)!).toFixed(2)} V across the ${part}. The sheet converts that to ${r.mA[eye].toFixed(2)} mA.`;
-    if (b.red && r.continuity(b.red, hot))
-      return guide(`Leave red in place. Drag black to ${black}. ${expected}`, [
-        black,
-      ]);
-    if (b.black && r.continuity(b.black, cold))
-      return guide(`Leave black in place. Drag red to ${red}. ${expected}`, [
-        red,
-      ]);
-    return guide(`Drag red to ${red} and black to ${black}. ${expected}`, [
-      red,
-      black,
-    ]);
-  }
-  const [remove, keep] = step === 4 ? ["amber", "blue"] : ["blue", "amber"];
-  return guide(
-    `Tap Unplug ${remove}. The ${keep} eye should stay lit at 4–5 mA. The sheet records this automatically.`,
-  );
-}
-
 export type Extras = {
-  owl?: ReturnType<typeof owlGuide>;
+  guide?: Guide;
   schem: boolean;
   legs: boolean;
   twenty: number[];
@@ -689,26 +579,23 @@ export function ticket(s: State, b: Board, x: Extras) {
   html += lab
     ? "<p>Experiment on this copy. Your stamped repair stays safe.</p>"
     : `<p class="quote">“${page.quote}”</p><p>${page.brief}</p>`;
-  const guide = x.owl
-    ? `<div class="owlGuide small" role="status"><span class="eyebrow">Step ${x.owl.step} of 6</span><b>${x.owl.title}</b>${escape(x.owl.text)}</div>`
+  const stamp = b.sheet.gold ? "Gold stamp" : "Stamp ticket";
+  const guide = x.guide
+    ? guideCard(
+        repaired
+          ? {
+              ...x.guide,
+              title: "It works!",
+              text: payoff(k, b) + " Tap " + stamp + " to finish.",
+            }
+          : x.guide,
+      )
     : "";
-  if (repaired)
-    html +=
-      (guide ||
-        feedback("complete", payoff(k, b)).replace(
-          "Step complete",
-          "It works!",
-        )) +
-      btn(
-        "stamp",
-        b.sheet.gold ? "Gold stamp" : "Stamp ticket",
-        "orange wide",
-        "Check",
-      );
+  if (repaired) html += guide + btn("stamp", stamp, "orange wide", "Check");
   const buttons = controls(k, b, x.twenty);
   html +=
     guide && !repaired
-      ? `<div class="owlTest">${guide}${buttons}</div>`
+      ? `<div class="repairTest">${guide}${buttons}</div>`
       : buttons;
   if (chart)
     html +=
@@ -717,14 +604,8 @@ export function ticket(s: State, b: Board, x: Extras) {
         ? `<div class="row knobs">${btn("holdChart", x.held ? "Run the chart" : "Hold the chart", x.held ? "dark" : "soft")}${btn("useMarks", "Record A to B · " + x.gap, "soft")}</div>`
         : "");
   if (!lab) {
-    html += sheet(k, b, x.news, x.owl?.row);
-    if (page.how && !filled(k, b)) html += `<p class="small">${page.how}</p>`;
-    if (!repaired && b.power && filled(k, b) && !b.out && !b.knob.reverse) {
-      const why = works(k, b);
-      if (why)
-        html += feedback("retry", why).replace("Try again", "Not quite yet");
-    }
-    if (predict && (k !== "owl" || x.owl?.step === 1)) {
+    html += sheet(k, b, x.news, x.guide?.row);
+    if (predict && !repaired && (k !== "owl" || x.guide?.step === 1)) {
       const known = predict.known(b);
       if (b.guess)
         html += predictionFeedback(
@@ -733,7 +614,7 @@ export function ticket(s: State, b: Board, x: Extras) {
           known ? b.guess === predict.answer : undefined,
         );
       else if (!known || k === "moth")
-        html += `<h3 class="small">${predict.ask}</h3><div class="row">${predict.options.map((o) => btn("guess:" + o, o, "soft small")).join("")}</div>`;
+        html += `<h3 class="small">Optional prediction · ${predict.ask}</h3><div class="row">${predict.options.map((o) => btn("guess:" + o, o, "soft small")).join("")}</div>`;
     }
   }
   if (hasDiagram(k))

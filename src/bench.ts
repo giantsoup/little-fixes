@@ -671,12 +671,11 @@ const visit: [Knobs, boolean][] = [
 ];
 const same = (a: number, z: number) => Math.abs(a - z) < 1e-6;
 
-/** Resistor spans that measure this eye's current. A parallel pair shares
- * one voltage drop, so add the currents before comparing with the eye.
- * Unplugging that eye must also stop the flow through the measured span. */
-export function owlDrops(b: Board, r: Result, eye: "amber" | "blue") {
-  const want = r.mA[eye] ?? 0;
-  if (!b.power || b.out || b.mode !== "V" || want < 0.01) return [];
+/** Parallel resistors share a voltage drop. The sheet converts that
+ * measurement to the combined current through the group. */
+export function currentSpans(b: Board, r: Result, id: string) {
+  const want = Math.abs(r.mA[id] ?? 0);
+  if (!b.power || want < 0.01) return [];
   const groups = new Map<string, Part[]>();
   for (const p of b.parts) {
     if (!p.ohms) continue;
@@ -684,14 +683,24 @@ export function owlDrops(b: Board, r: Result, eye: "amber" | "blue") {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(p);
   }
+  return [...groups.values()].filter((group) =>
+    same(
+      group.reduce((sum, p) => sum + Math.abs(r.mA[p.id] ?? 0), 0),
+      want,
+    ),
+  );
+}
+
+/** Equal currents in different eyes aren't interchangeable. Unplugging
+ * the measured eye must stop the flow through its resistor group. */
+export function owlDrops(b: Board, r: Result, eye: "amber" | "blue") {
+  if (b.out || b.mode !== "V") return [];
+  const groups = currentSpans(b, r, eye);
+  if (!groups.length) return [];
   const unplugged = calm(b, "owl", {}, eye);
   if (unplugged.trip) return [];
-  return [...groups.values()].filter(
-    (group) =>
-      same(
-        group.reduce((sum, p) => sum + Math.abs(r.mA[p.id] ?? 0), 0),
-        want,
-      ) && group.every((p) => same(unplugged.mA[p.id] ?? 0, 0)),
+  return groups.filter((group) =>
+    group.every((p) => same(unplugged.mA[p.id] ?? 0, 0)),
   );
 }
 
@@ -709,12 +718,7 @@ export function measured(b: Board, r: Result, id: string): number | null {
   if (!b.power || !b.red || !b.black || want < 0.01) return null;
   if (b.mode === "A") return same(Math.abs(r.meterMA), want) ? want : null;
   if (b.mode !== "V") return null;
-  const spans = (a: string, z: string) =>
-    (r.continuity(b.red, a) && r.continuity(b.black, z)) ||
-    (r.continuity(b.red, z) && r.continuity(b.black, a));
-  return b.parts.some(
-    (p) => p.ohms && spans(p.a, p.b) && same(Math.abs(r.mA[p.id] ?? 0), want),
-  )
+  return currentSpans(b, r, id).some(([p]) => across(b, r, p.a, p.b) !== null)
     ? want
     : null;
 }

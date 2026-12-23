@@ -70,7 +70,7 @@ type Bench = ReturnType<typeof bench>;
 const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
   {
     owl: async ({ run, fit, take, probe, row, note, act }) => {
-      const guide = note.locator(".owlGuide");
+      const guide = note.locator(".repairGuide");
       await expect(guide).toContainText("Step 1 of 6");
       await run("guess:Light up", "power", "unplug:amber");
       await expect(note).toContainText("Amber held that shared point");
@@ -102,7 +102,9 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("unplug:blue");
     },
     lantern: async ({ run, move, take, probe, row, note }) => {
+      await expect(note.locator(".repairGuide")).toContainText("Make a gap");
       await move("A2", "A4");
+      await expect(note.locator(".repairGuide")).toContainText("black to B2");
       await run("power");
       await probe("A", "+", "B2");
       await expect(note).toContainText("19.56 mA");
@@ -112,6 +114,9 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("power");
       await expect(row("Total from")).toHaveText("✓");
       await expect(row("Through the lamp")).toHaveText("✓");
+      await expect(note.locator(".repairGuide")).toContainText(
+        "put the red supply lead back",
+      );
       await run("power");
       await move("A4", "A2");
       await run("power");
@@ -321,6 +326,9 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await run("power");
       await probe("V", "motorL", "motorR");
       await run("knob:open=1");
+      await expect(p.locator(".repairGuide")).toContainText(
+        "Let go under Open",
+      );
       await expect(row("Opening")).toHaveText("✓");
       await expect(p.locator("#message")).toContainText("The curtain is open.");
       await run("knob:open=0", "power");
@@ -331,6 +339,7 @@ const repairs: Partial<Record<Project, (b: Bench, p: Page) => Promise<void>>> =
       await expect(p.locator("body")).toContainText("Both sides switched on");
       await run("power", "knob:open=1", "knob:open=0", "knob:close=1");
       await expect(row("Closing")).toHaveText("✓");
+      await expect(p.locator(".repairGuide")).toContainText("Let go for both");
       await run("knob:close=0");
       await expect(row("Both let go")).toHaveText("✓");
     },
@@ -382,7 +391,7 @@ test("owl: resume after both unplug tests and finish with two voltage readings",
   await p.reload();
   await expect(row("Blue, amber unplugged")).toHaveText("✓");
   await expect(row("Amber, blue unplugged")).toHaveText("✓");
-  const next = note.locator(".owlGuide");
+  const next = note.locator(".repairGuide");
   await expect(next).toContainText("Tap Plug in amber");
   await expect(note).not.toContainText("Correct prediction");
   await run("unplug:amber", "C");
@@ -427,11 +436,16 @@ for (const k of projects.slice(2))
       await b.run("advance");
     }
     await expect(b.note).toContainText(titleOf(k));
+    const guide = b.note.locator(".repairGuide");
+    await expect(guide).toContainText("Step 1 of");
+    await expect(guide).not.toContainText("undefined");
     if (process.env.LF_SHOTS)
       await p.screenshot({ path: `${process.env.LF_SHOTS}/${k}-ticket.png` });
     await expect(b.act("stamp")).toHaveCount(0);
     await repairs[k]!(b, p);
-    await expect(b.note).toContainText("It works!");
+    await expect(guide).toContainText("It works!");
+    await expect(guide).toContainText(/Tap (Stamp ticket|Gold stamp)/);
+    await expect(b.act("stamp")).toBeInViewport({ ratio: 0.99 });
     if (process.env.LF_SHOTS)
       await p.screenshot({ path: `${process.env.LF_SHOTS}/${k}.png` });
     await b.run("stamp");
