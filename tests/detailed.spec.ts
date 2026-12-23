@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { fresh } from "../src/game";
 
 const action = (p: Page, id: string) =>
   p.locator('[data-act="' + id + '"]:visible').last();
@@ -156,4 +157,59 @@ test("short landscape layout keeps the full board in reach with reduced motion",
   await tap("power");
   await tap("collapse");
   await expect(action(p, "stamp")).toBeVisible();
+});
+
+test("the owl's black probe covers the blue jumper until returned", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 1366, height: 1024 });
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await enter(p);
+  const save = fresh();
+  save.step = 4;
+  save.job = save.returnJob = "owl";
+  save.done = ["robot", "radio"];
+  save.course.completed = [1, 2, 3, 4, 5, 6, 7, 8];
+  save.boards.owl.black = "D6";
+  save.boards.owl.red = "D2";
+  await action(p, "settings").tap();
+  await p.locator("#file").setInputFiles({
+    name: "owl.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(save)),
+  });
+  await action(p, "replace").tap();
+  await expect(action(p, "black")).toContainText("D6");
+  await expect(p.locator("#artLoading")).toBeHidden();
+  // The grip crosses the C6–C11 jumper just right of C7. Sample a strip
+  // along the wire, allowing for small differences in lighting and antialiasing.
+  const c7 = (await hole(p, "C7").boundingBox())!;
+  const clip = {
+    x: Math.round(c7.x + c7.width / 2),
+    y: Math.round(c7.y + c7.height / 2) - 1,
+    width: 14,
+    height: 3,
+  };
+  const bluePixels = async () => {
+    const png = await p.screenshot({ clip, scale: "css" });
+    return p.evaluate(
+      async (src) => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        const { data } = ctx.getImageData(0, 0, image.width, image.height);
+        let blue = 0;
+        for (let i = 0; i < data.length; i += 4)
+          if (data[i + 2] - data[i] > 60) blue++;
+        return blue;
+      },
+      "data:image/png;base64," + png.toString("base64"),
+    );
+  };
+  await expect.poll(bluePixels).toBeLessThan(18);
+  await action(p, "return:black").tap();
+  await expect(action(p, "red")).toContainText("D2");
+  await expect.poll(bluePixels).toBeGreaterThan(35);
 });

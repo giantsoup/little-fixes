@@ -89,7 +89,9 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
     "@cathode",
   );
   await meter("OPEN");
-  await run(">", "@E13", "@C12");
+  await run(">", "return:both", "@E13", "@C12");
+  await expect(act("advance")).toHaveCount(0);
+  await run("black", "@-", "red", "@cathode");
   await meter("CONNECTED");
   await run(">", "power", ">", "guessLesson:0", ">");
   await run("V", "power", ">", "black", "@-", "red", "@+");
@@ -423,6 +425,42 @@ test("voltage setup distinguishes a ready meter from a measured voltage", async 
   await run("black", "@-");
   await expect(act("advance")).toHaveCount(0);
   await run("red", "@+");
+  await meter("5.00");
+  await expect(act("advance")).toBeVisible();
+});
+
+test("return one or both probes in a single tap and recheck a live measurement", async ({
+  page: p,
+}) => {
+  const { run, act, meter } = bench(p);
+  await p.setViewportSize({ width: 1194, height: 760 });
+  await run("lessons", "lesson:5", "V", "power", ">");
+  const controls = p.getByRole("group", { name: "Return probes" });
+  await expect(controls).toBeHidden();
+  const home = await act("black").boundingBox();
+  await run("black", "@-");
+  await expect(act("return:black")).toBeInViewport({ ratio: 1 });
+  await expect(act("return:red")).toBeDisabled();
+  await expect(act("return:both")).toBeDisabled();
+  expect(await act("black").boundingBox()).toEqual(home);
+  await run("red", "@+");
+  await meter("5.00");
+  await run("return:black");
+  await meter("— —");
+  await expect(act("advance")).toHaveCount(0);
+  await expect(act("black")).toHaveText("Black");
+  await expect(act("red")).toContainText("+5 V");
+  await run("black", "@-", "return:red");
+  await meter("— —");
+  await expect(act("black")).toContainText("0 V");
+  await expect(act("red")).toHaveText("Red");
+  await run("red", "@+", "return:both");
+  await expect(controls).toBeHidden();
+  await p.reload();
+  await meter("— —");
+  await expect(act("black")).toHaveText("Black");
+  await expect(act("red")).toHaveText("Red");
+  await run("black", "@-", "red", "@+");
   await meter("5.00");
   await expect(act("advance")).toBeVisible();
 });

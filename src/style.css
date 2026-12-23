@@ -771,6 +771,40 @@ small {
   background: #395052;
   min-height: 63px;
 }
+/* Keep the probe homes fixed while leads move between the meter and board. */
+html:not(.detailed) #tools {
+  padding-bottom: 54px;
+}
+#returns {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  max-width: 270px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  color: #fff2d5;
+  font-size: clamp(13px, 1.1vw, 16px);
+  text-align: center;
+}
+#returns span {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  text-shadow: 0 1px 3px #102329;
+}
+#returns button {
+  min-height: 44px;
+  padding: 4px 0;
+  border: 1px solid #ffe1ab99;
+  background: #182328;
+  box-shadow: 0 2px 3px #0005;
+}
+#returns [data-act="return:red"] {
+  background: #a72c22;
+}
+#returns [data-act="return:both"] {
+  background: #205248;
+}
 #probes .latched svg {
   opacity: 0.32;
 }

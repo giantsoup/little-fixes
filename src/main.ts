@@ -614,6 +614,13 @@ function tools() {
     '<span class="jack" style="left:4%">COM</span><span class="jack" style="right:4%">V Ω' +
     (amps() ? " mA" : "") +
     "</span>";
+  $("returns").hidden = s.shelf || !(b.black || b.red);
+  for (const id of ["black", "red", "both"] as const) {
+    const placed = id === "both" ? b.black && b.red : b[id];
+    $("returns").querySelector<HTMLButtonElement>(
+      `[data-act="return:${id}"]`,
+    )!.disabled = !placed;
+  }
   $("probes").innerHTML = (["black", "red"] as const)
     .map((t) =>
       btn(
@@ -1956,7 +1963,13 @@ function contact(id: string) {
           ? "Choose a probe by the meter first."
           : "Follow the step in the notebook.",
       );
-    if (at(4, robotStep.fix) && !moving && id !== "E13")
+    if (
+      at(4, robotStep.fix) &&
+      !moving &&
+      tool !== "black" &&
+      tool !== "red" &&
+      id !== "E13"
+    )
       return toast(
         "Find the blue plug that doesn’t share a strip with a black lead.",
       );
@@ -2035,6 +2048,7 @@ function probeStep() {
       at(3, 4) ||
       at(3, 6) ||
       at(4, robotStep.test) ||
+      at(4, robotStep.fix) ||
       at(5, 1) ||
       at(5, 3) ||
       at(5, 4) ||
@@ -2351,7 +2365,7 @@ function action(act: string) {
     case "help":
       return modalShow(
         "Bench guide",
-        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. As you drag, the magnifier shows the hole under your finger.</p><p>Drag a probe to a contact, or tap the probe and then the contact. Drag its grip to move it. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
+        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. As you drag, the magnifier shows the hole under your finger.</p><p>Drag a probe to a contact, or tap the probe and then the contact. Drag its grip to move it. Under Return probes, tap Black, Red or Both to put the leads away. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
       );
     case "music":
       if (v === "off" || v === "soft" || v === "full") {
@@ -2522,6 +2536,19 @@ function action(act: string) {
               : "C";
       beep();
       break;
+    case "return": {
+      if (drag) return;
+      if (v === "black" || v === "both") b.black = "";
+      if (v === "red" || v === "both") b.red = "";
+      if (
+        learning() &&
+        (c.hit === "red" || c.hit === "black" || c.hit === "steady")
+      )
+        c.hit = "";
+      slow = undefined;
+      clearTools();
+      break;
+    }
     case "red":
     case "black": {
       const was = tool;

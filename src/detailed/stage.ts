@@ -520,6 +520,20 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
   const bins = new Map<string, T.Group>();
   type Probe = "red" | "black";
   type Pixel = { x: number; y: number };
+  // Reserve the near half of the depth buffer for the meter leads at the bench.
+  // They still occlude each other naturally and cast shadows from their real positions.
+  const gl = renderer.getContext();
+  function aboveParts(object: T.Object3D) {
+    object.traverse((mesh) => {
+      if (!(mesh instanceof T.Mesh)) return;
+      mesh.onBeforeRender = () => {
+        if (t === 0) gl.depthRange(0, 0.5);
+      };
+      mesh.onAfterRender = () => {
+        if (t === 0) gl.depthRange(0, 1);
+      };
+    });
+  }
   const moveProbe = new Map<Probe, (tip: Pixel) => void>();
   const probes = {} as Record<"red" | "black", { g: T.Group; ring: T.Mesh }>;
   for (const id of ["red", "black"] as const) {
@@ -550,6 +564,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     );
     board.add(ring);
     ring.position.z = 0.25;
+    aboveParts(g);
     probes[id] = { g, ring };
     scene.add(g);
   }
@@ -990,6 +1005,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
         );
         const color = id === "red" ? 0xd12a18 : 0x1c1b1d;
         let cord = cable(path, 0.072, color, 90);
+        aboveParts(cord);
         cords.add(cord);
         // Only rebuild the moving lead. The board and the other probe stay still.
         moveProbe.set(id, (tip) => {
@@ -1018,6 +1034,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
             color,
             60,
           );
+          aboveParts(cord);
           cords.add(cord);
           dirty = true;
           wake();
