@@ -1,5 +1,6 @@
 import "./style.css";
 import { lamp } from "./lamp";
+import { feeds } from "./feed";
 import {
   calculation,
   currentFor,
@@ -7,7 +8,14 @@ import {
   indicator,
   targetMA,
 } from "./resistance";
-import { setupLesson, courseView, courseMenu, advanceLesson } from "./lessons";
+import {
+  setupLesson,
+  courseView,
+  courseMenu,
+  advanceLesson,
+  rewindLesson,
+  robotStep,
+} from "./lessons";
 import { get, set, setMany, createStore } from "idb-keyval";
 import {
   board,
@@ -560,7 +568,8 @@ function tools() {
   $("supply").innerHTML = btn(
     "power",
     '5 V <span class="switch"><i></i></span> ' +
-      (b.power ? "ON" : b.trip ? "RESET" : "OFF"),
+      (b.power ? "ON" : b.trip ? "RESET" : "OFF") +
+      '<i class="port">+</i><i class="port back">−</i>',
     b.power ? "live" : "",
     "Power",
     'aria-label="Toggle power"',
@@ -709,9 +718,7 @@ function update(persist = true) {
   main.className =
     (s.shelf ? "shop " : "") +
     (learning()
-      ? "course lesson" +
-        s.course.lesson +
-        (lessonView?.card.measure ? " measure" : "")
+      ? "course lesson" + s.course.lesson
       : s.collapsed
         ? "closed"
         : "");
@@ -1197,6 +1204,39 @@ function party(k: Kind) {
   };
   return moves[k]?.() ?? [1, 1];
 }
+/** Simple draws these beneath the scene, so they pass behind the gadget. */
+function supplyCables() {
+  const area = (id: string) => {
+      const { x, y, width: w, height: h } = $(id).getBoundingClientRect();
+      return { x, y, w, h };
+    },
+    end = (id: string) => {
+      const p = screen(points[id]);
+      return { x: p.x, y: p.y - $("board").clientWidth / 30 };
+    },
+    space = area("space");
+  if (!document.querySelector('.terminal[data-contact="+"]')?.clientWidth)
+    return "";
+  return feeds(
+    area("supply"),
+    { "+": end("+"), "-": end("-") },
+    area("gadget"),
+    space,
+  )
+    .map(({ id, points: p }) => {
+      const at = (i: number) => p[i].x.toFixed(1) + " " + p[i].y.toFixed(1),
+        d = `M${at(0)}C${p
+          .slice(1)
+          .map((_, i) => at(i + 1))
+          .join(" ")}`,
+        [edge, paint, shine] =
+          id === "+"
+            ? ["#8f2a1c", "#ec4d36", "#ff9c86"]
+            : ["#0b1416", "#25343a", "#64777d"];
+      return `<path d="${d}" stroke="#0c2928" stroke-opacity=".35" stroke-width="9" transform="translate(0 4)"/><path d="${d}" stroke="${edge}" stroke-width="9"/><path d="${d}" stroke="${paint}" stroke-width="6.5"/><path d="${d}" stroke="${shine}" stroke-width="1.5" transform="translate(0 -1.5)"/>`;
+    })
+    .join("");
+}
 function draw(onlyTurned = false) {
   const levels = glowOf(cast(), b, res, memory),
     turn = (drawn = turned());
@@ -1229,6 +1269,7 @@ function draw(onlyTurned = false) {
     s.shelf ? display().filter((g) => g.done) : [],
   );
   if (onlyTurned) return;
+  $("feeds").innerHTML = s.shelf ? "" : supplyCables();
   let svg = "";
   const cord = (a: XY, z: XY, color: string, probe = false) => {
     const d = probe
@@ -1812,7 +1853,7 @@ function attach(t: "red" | "black", id: string) {
     beep(940, 0.28);
 }
 function allowEdit() {
-  if (learning()) return at(4, 2) && !lessonView?.card.done;
+  if (learning()) return at(4, robotStep.fix) && !lessonView?.card.done;
   if (b.power) {
     toast("Switch the 5 V supply off before rewiring.");
     return false;
@@ -1895,7 +1936,7 @@ function place(a: string, z: string) {
     });
   stale(was);
   commit();
-  if (at(4, 2) && res.continuity("cathode", "-")) beep(940, 0.28);
+  if (at(4, robotStep.fix) && res.continuity("cathode", "-")) beep(940, 0.28);
 }
 function contact(id: string) {
   if (learning()) {
@@ -1912,13 +1953,16 @@ function contact(id: string) {
       return toast(
         "Place black first so you can keep it still for the next two readings.",
       );
-    if (!at(4, 2) && (!probeStep() || !["red", "black"].includes(tool)))
+    if (
+      !at(4, robotStep.fix) &&
+      (!probeStep() || !["red", "black"].includes(tool))
+    )
       return toast(
         probeStep()
-          ? "Choose a probe below the meter first."
+          ? "Choose a probe by the meter first."
           : "Follow the step in the notebook.",
       );
-    if (at(4, 2) && !moving && id !== "E13")
+    if (at(4, robotStep.fix) && !moving && id !== "E13")
       return toast(
         "Find the blue plug that doesn’t share a strip with a black lead.",
       );
@@ -1996,7 +2040,7 @@ function probeStep() {
       at(3, 3) ||
       at(3, 4) ||
       at(3, 6) ||
-      at(4, 1) ||
+      at(4, robotStep.test) ||
       at(5, 1) ||
       at(5, 3) ||
       at(5, 4) ||
@@ -2044,7 +2088,7 @@ function action(act: string) {
       return toast("The meter is set for this exercise.");
     if (
       k === "power" &&
-      ((!at(4, 3) && !at(5, 0) && !card?.power && !b.trip) ||
+      ((!at(4, robotStep.power) && !at(5, 0) && !card?.power && !b.trip) ||
         card?.done ||
         b.mode === "C")
     )
@@ -2248,8 +2292,7 @@ function action(act: string) {
       else if (!learning()) c.back = s.job;
       return changeJob("lesson");
     case "lead":
-      if (!at(1) || ![0, 2, 3].includes(c.step))
-        return toast("Use the notebook to continue.");
+      if (!card?.plugs) return toast("Use the notebook to continue.");
       if (v === "positive") c.positive = !c.positive;
       else c.negative = !c.negative;
       beep(c.positive && c.negative ? 630 : 310);
@@ -2288,6 +2331,10 @@ function action(act: string) {
       if (!lessonView?.card.done) return;
       $("note").scrollTop = 0;
       return changeJob(advanceLesson(s, lessonView.last));
+    case "rewind":
+      rewindLesson(s);
+      $("note").scrollTop = 0;
+      return changeJob("lesson");
     case "shop":
       if (!s.shelf) workshop();
       return;
@@ -2865,7 +2912,7 @@ document.addEventListener("pointerup", (e) => {
     contact(id);
     return;
   }
-  if (learning() && !at(4, 2)) return contact(id);
+  if (learning() && !at(4, robotStep.fix)) return contact(id);
   if (!d.origin) return;
   if (p && !tool && !practice() && allowEdit()) {
     selected = p.id;

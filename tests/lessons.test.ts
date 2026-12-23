@@ -9,8 +9,14 @@ import {
   resistorVolts,
   targetMA,
 } from "../src/resistance";
-import { courseView, advanceLesson, setupLesson } from "../src/lessons";
-import { afterLesson, lessonKind, opened } from "../src/advanced";
+import {
+  courseView,
+  advanceLesson,
+  rewindLesson,
+  setupLesson,
+} from "../src/lessons";
+import { onward } from "../src/onward";
+import { afterLesson, lessonKind, opened, remembers } from "../src/advanced";
 import { bench, lively } from "../src/bench";
 import { live } from "../src/circuit";
 import { lessonFor, projects } from "../src/jobs";
@@ -54,7 +60,7 @@ test("lesson replays preserve the player's own completed board and its sandbox",
   const original = structuredClone(s.boards.robot);
   const lab = structuredClone(s.boards.robotLab);
   setupLesson(s, 4);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 8; i++) {
     const b = s.boards.lesson;
     const { card, last } = courseView(s, b, solve(b.parts, b.power));
     card.demo();
@@ -147,7 +153,7 @@ test("every quiz shows the choice and a retry hint, then confirms a correction",
       advanceLesson(s, false);
     }
   }
-  assert.equal(quizzes, 6);
+  assert.equal(quizzes, 7);
 });
 
 test("lessons 8 to 23 can be finished step by step, and saved at every one", () => {
@@ -183,6 +189,60 @@ test("lessons 8 to 23 can be finished step by step, and saved at every one", () 
     assert.equal(s.job, projects[l - 6]);
     assert.ok(s.course.completed.includes(l));
   }
+});
+
+test("every lesson can be stepped back through and picked up where it was", () => {
+  // “Saved” drops what the game remembers of the earlier steps, as a reload does.
+  for (const saved of [false, true])
+    for (let l = 1; l <= 23; l++) {
+      let s = fresh();
+      s.done = [...projects.slice(0, Math.max(1, l - 6))];
+      setupLesson(s, l);
+      s.job = "lesson";
+      assert.doesNotMatch(running(s).html, /data-act="rewind"/);
+      const memory = live();
+      for (let i = 0; ; i++) {
+        const where = `Lesson ${l} step ${i + 1}${saved ? " after a reload" : ""}`;
+        if (i) {
+          if (saved) s = checked(structuredClone(s));
+          const course = structuredClone(s.course),
+            board = structuredClone(s.boards.lesson);
+          assert.match(running(s).html, /data-act="rewind"/, where);
+          for (let n = i; n--;) {
+            rewindLesson(s);
+            assert.equal(s.course.step, n, where);
+            // The game relights Lesson 18's lamp in the same way.
+            const now = live(),
+              knob = s.boards.lesson.knob,
+              { bell = 0 } = knob;
+            if (remembers(s.course, s.boards.lesson)) {
+              knob.bell = 1;
+              running(s, now);
+              knob.bell = bell;
+            }
+            const { card, html } = running(s, now);
+            assert.ok(card.done, `${where} back to ${n + 1}: ${card.title}`);
+            assert.doesNotMatch(html, /data-feedback="retry"/);
+            checked(structuredClone(s));
+          }
+          rewindLesson(s);
+          assert.equal(s.course.step, 0);
+          for (let n = 0; n < i; n++) advanceLesson(s, false);
+          if (saved) course.prediction = s.course.prediction;
+          assert.deepEqual(s.course, course, where);
+          assert.deepEqual(s.boards.lesson, board, where);
+        }
+        const { card } = running(s, memory);
+        card.demo();
+        const { last, html } = running(s, memory);
+        // Every button says where it leads.
+        assert.doesNotMatch(html, />Next<|undefined/, where);
+        if (last) assert.equal(onward[l].length, i, `Lesson ${l}’s buttons`);
+        else assert.ok(html.includes(onward[l][i] + "</button>"), where);
+        advanceLesson(s, last);
+        if (last) break;
+      }
+    }
 });
 
 test("a project opens only after its lesson and the repair before it", () => {

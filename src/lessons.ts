@@ -8,8 +8,9 @@ import {
   values,
   type State,
   type Board,
+  type Course,
 } from "./game";
-import { solve, type Live, type Result } from "./circuit";
+import { live, solve, type Live, type Result } from "./circuit";
 import { btn, feedback, predictionFeedback, schematic } from "./ui";
 import {
   afterLesson,
@@ -18,7 +19,7 @@ import {
   lessonKind,
   setupBoard,
 } from "./advanced";
-import { status } from "./bench";
+import { bench, lively, status } from "./bench";
 import {
   chapters,
   lessonFor,
@@ -26,6 +27,7 @@ import {
   projectAfter,
   type Project,
 } from "./jobs";
+import { onward } from "./onward";
 import { calculation, inRange, resistorVolts, targetMA } from "./resistance";
 
 export const titles = [
@@ -78,7 +80,10 @@ export const subtitles = [
   "Switch a motor so fast it only feels the average",
   "Reverse a motor with four switches",
 ];
+/** Each step of the current lesson as it was left, for going back and forth. */
+const trails = new WeakMap<State, { course: Course; board: Board }[]>();
 export function setupLesson(s: State, lesson: number) {
+  trails.delete(s);
   const c = s.course;
   if (s.job !== "lesson") c.back = s.job;
   s.course = { ...newCourse(), lesson, completed: c.completed, back: c.back };
@@ -182,7 +187,11 @@ export type Card = {
   meter?: boolean;
   power?: boolean;
   chart?: boolean;
+  /** The battery’s two wires can be plugged and unplugged. */
+  plugs?: boolean;
 };
+/** Where the robot’s lesson stops explaining and hands over the tools. */
+export const robotStep = { test: 4, fix: 5, power: 6 };
 export function courseView(s: State, b: Board, r: Result, memory?: Live) {
   const c = s.course,
     l = c.lesson;
@@ -256,6 +265,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
     pages = [
       {
         title: "Make it glow",
+        plugs: true,
         why: "A battery has two ends, marked + and −. A bulb lights when electric charge has a complete path through it and back to the battery. That flow is called <b>current</b>.",
         task: "Tap the loose blue plug to close the loop.",
         done: lampOn,
@@ -265,9 +275,18 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
           c.positive = c.negative = true;
         },
       },
+      quiz(
+        "There and back",
+        "Follow the loop with your finger. Current leaves the battery at +, goes through the bulb and comes home to −. The blue wire that brings it home is the <b>return path</b>. The battery works like a pump, pushing charge round and round.",
+        "How much of the current comes back to the battery?",
+        ["All of it", "Only what the bulb didn’t use"],
+        0,
+        "The bulb takes <b>energy</b> from the current and turns it into light. The current itself goes the whole way round. That’s why every circuit needs a way out and a way back.",
+        "Current isn’t used up on the way. Think of water pumped round a loop of pipe.",
+      ),
       prediction(
         "One wire loose",
-        "The blue wire is the return path. The orange wire connects the other side of the bulb.",
+        "The blue wire is the way back. The orange wire is the way out.",
         "What if you unplug only the orange wire?",
         ["It stays lit", "It goes dark"],
         1,
@@ -275,6 +294,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       ),
       {
         title: "Break the loop",
+        plugs: true,
         why: "The battery still has voltage, an electrical push between its ends. Current needs a complete path.",
         task: "Tap the orange plug to disconnect it. Leave blue attached.",
         done: !c.positive && c.negative,
@@ -287,6 +307,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       },
       {
         title: "Try both sides",
+        plugs: true,
         why: "You can break the path at either end. Try the blue plug as well and watch the bulb.",
         task: "Reconnect both plugs to light the bulb again.",
         done: lampOn,
@@ -411,8 +432,8 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       },
       {
         title: "Place a probe",
-        why: "The pointed ends below the meter are <b>probes</b>. Touch one to each place you want to compare. In this game they stay where you put them.",
-        task: "Tap Black below the meter, then tap B6.",
+        why: "The black and red leads by the meter end in pointed <b>probes</b>. Touch one to each place you want to compare. In this game they stay where you put them.",
+        task: "Tap the Black probe, then tap B6.",
         targets: ["B6"],
         highlight: "black",
         done: b.black === "B6",
@@ -499,11 +520,54 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       "LED − reaches column 12. Check the number of the blue jumper’s left plug.",
       "Tap the blue plug at E13, then tap E12. Or drag from E13 to E12.",
     ];
+    const trace = (
+      title: string,
+      why: string,
+      task: string,
+      id: string,
+      success: string,
+      fail: string,
+    ): Card => ({
+      title,
+      why,
+      task,
+      success,
+      done: hit(id),
+      fail: c.hit && !hit(id) ? fail : "",
+      tap: (at) => {
+        c.hit = at;
+      },
+      demo: take(id),
+    });
     pages = [
+      trace(
+        "Where’s the battery?",
+        "On the bench, a <b>5 V supply</b> does the battery’s job, and it has two ends as well. The red cable carries current <b>out</b> to the +5 V terminal, like the battery’s +. The black cable brings it <b>back</b> from the 0 V terminal, like the −.",
+        "Tap the terminal where current arrives from the supply.",
+        "+",
+        "Current sets off from <b>+5 V</b>. The 5 V is how hard the supply pushes.",
+        "Follow the red cable from the supply to the board.",
+      ),
+      trace(
+        "The way out",
+        "From +5 V, a lead takes the current down to the board. Hidden strips carry it through the striped part, which keeps the current small, and on to the next lead up. The robot’s eye is a small electric light called an <b>LED</b>.",
+        "Tap the terminal where current goes into the robot’s eye.",
+        "anode",
+        "<b>LED +</b> is the way in. The current lights the eye as it passes through.",
+        "Start at +5 V. Go down the lead, along through the striped part, then up the lead at the other end.",
+      ),
+      trace(
+        "The way back",
+        "The trip isn’t over at the light. Current comes out of the eye at <b>LED −</b> and has to get home to the supply. A dark lead, the blue jumper and one more dark lead make its <b>return path</b>, like the blue wire on the battery.",
+        "Tap the terminal where the current gets home.",
+        "-",
+        "<b>0 V</b> is home. Out from +5 V, through the light and back to 0 V is one loop. A gap anywhere stops all of it, just as it did with the bulb.",
+        "Look for the terminal with the black cable back to the supply.",
+      ),
       prediction(
         "The robot is back",
-        "The robot’s eye is a small light called an LED. Its <b>LED −</b> lead needs a return path to the supply’s <b>0 V</b> terminal. The blue jumper should join them.",
-        "The eye stayed dark. What do you expect when testing the return path?",
+        "The eye is dark, so there must be a gap somewhere in that loop. Let’s start with the return path, from <b>LED −</b> to <b>0 V</b>. The blue jumper should join them.",
+        "What do you expect when testing the return path?",
         ["A beep", "An open reading"],
         1,
         "An open reading would locate a gap. A beep would tell us to investigate elsewhere.",
@@ -519,7 +583,11 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
             : "",
         success:
           "OPEN. You’ve located a break between LED − and 0 V. The wire may look close enough, but only the right strip will connect it.",
-        demo: pair("-", "cathode"),
+        demo: () => {
+          b.parts = robotFault();
+          b.power = false;
+          pair("-", "cathode")();
+        },
       },
       {
         title: "Close the gap",
@@ -604,7 +672,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       ),
       {
         title: "A negative reading",
-        why: "A negative number can be a perfectly good measurement. Tap a probe below the meter to move that tip.",
+        why: "A negative number can be a perfectly good measurement. Tap a probe by the meter to move that tip.",
         task: "Move red to 0 V and black to +5 V.",
         fail: misplaced("-", "+")
           ? "To reverse the reading, put black at +5 V and red at 0 V."
@@ -668,7 +736,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
     pages = [
       {
         title: "A one-way light",
-        why: "The first bulb heated a thin wire and worked in either direction. This light is an <b>LED</b>, a light-emitting diode. Current normally goes through it from LED + to LED −.",
+        why: "The first bulb heated a thin wire and worked in either direction. This light is an <b>LED</b>, a light-emitting diode. Current leaves the supply at +5 V, goes in at LED +, comes out at LED − and returns to 0 V.",
         task: "Reverse the two LED leads. The bench switches off for each change and back on to test.",
         controls: swap,
         done: r.ledMA === 0,
@@ -933,7 +1001,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
   const card = pages[c.step],
     last = c.step === pages.length - 1;
   const next = !last
-    ? "Next"
+    ? onward[l][c.step]
     : l === 4
       ? "Stamp ticket & continue"
       : l === 7
@@ -965,7 +1033,8 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
   const choice =
     card.choice ||
     (c.guess !== "" ? card.options?.[Number(c.guess)] : undefined);
-  let result = "";
+  let result = "",
+    forward = "";
   if (card.done) {
     if (guess && source?.prediction)
       result = predictionFeedback(
@@ -984,7 +1053,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         card.success,
         choice,
       );
-    result += btn("advance", next, "orange wide", "ArrowRight");
+    forward = btn("advance", next, "orange wide", "ArrowRight");
   } else {
     if (card.fail || choice)
       result = feedback(
@@ -993,8 +1062,11 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
         choice,
       );
     if (!card.controls?.includes("showLesson"))
-      result += btn("showLesson", "Show me", "under wide");
+      forward = btn("showLesson", "Show me", "under wide");
   }
+  const back = c.step ? btn("rewind", "Back", "soft", "ArrowLeft") : "";
+  if (back || forward)
+    result += '<div class="row turns">' + back + forward + "</div>";
   const html =
     '<div class="eyebrow">Lesson ' +
     l +
@@ -1034,7 +1106,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
           ? (l === 6 ? b.parts.find((p) => p.id === "r")?.ohms + " Ω · " : "") +
             "LED current · " +
             current
-          : l === 4 && c.step === 2
+          : l === 4 && c.step === robotStep.fix
             ? r.continuity("cathode", "-")
               ? "Connected · Return path restored"
               : "Open · Check the return path"
@@ -1048,17 +1120,77 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
                 : titles[l - 1];
   return { card, last, html, message };
 }
+/** Remembers the step on the page. */
+function keep(s: State) {
+  const trail = trails.get(s) ?? [];
+  trail[s.course.step] = structuredClone({
+    course: s.course,
+    board: s.boards.lesson,
+  });
+  trails.set(s, trail);
+}
+/** Turns to a step as it was left. */
+function reopen(s: State, step: number) {
+  const left = trails.get(s)?.[step];
+  if (!left) return false;
+  const { completed, back } = s.course,
+    { course, board } = structuredClone(left);
+  s.course = { ...course, completed, back };
+  s.boards.lesson = board;
+  return true;
+}
+/** Goes back a step, with its answer and its board as they were. */
+export function rewindLesson(s: State) {
+  const { lesson, step } = s.course;
+  if (!step) return;
+  keep(s);
+  if (reopen(s, step - 1)) return;
+  // The trail isn't saved. After a reload, demonstrate the way here again.
+  const trail = trails.get(s)!,
+    memory = live();
+  setupLesson(s, lesson);
+  for (;;) {
+    const b = s.boards.lesson,
+      k = lessonKind(lesson),
+      look = () => bench(k, b, memory, lively(k) ? 0.005 : 0),
+      { card } = courseView(s, b, look());
+    if (b.trip) b.power = true;
+    if (card.prime) {
+      card.prime();
+      look();
+    }
+    card.demo();
+    b.trip = "";
+    s.course.shown = true;
+    if (s.course.step === step - 1) break;
+    advanceLesson(s, false);
+  }
+  const shown = trails.get(s) ?? [];
+  shown[step] = trail[step];
+  trails.set(s, shown);
+}
 export function advanceLesson(s: State, last: boolean) {
   const c = s.course,
     b = s.boards.lesson;
   if (!last) {
+    keep(s);
     if (c.guess) c.prediction = c.shown ? "" : c.guess;
+    if (reopen(s, c.step + 1)) {
+      s.course.prediction = c.prediction;
+      return "lesson";
+    }
     c.hit = c.guess = "";
     c.shown = false;
     c.step++;
     if (c.lesson === 6 && c.step === 6) b.red = b.black = "";
     if (c.lesson > 7) enterStep(b, c.lesson, c.step);
-    if (c.lesson === 4 && c.step === 3) {
+    // Older saves can arrive here with the gap already closed.
+    if (c.lesson === 4 && c.step === robotStep.test) {
+      b.parts = robotFault();
+      b.power = false;
+      b.mode = "C";
+    }
+    if (c.lesson === 4 && c.step === robotStep.power) {
       b.red = b.black = "";
       b.mode = "V";
       b.hint = 0;

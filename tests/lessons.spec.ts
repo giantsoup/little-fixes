@@ -35,7 +35,9 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   await note("Make it glow");
   const feedback = (state: string) =>
     p.locator('#note [data-feedback="' + state + '"]');
-  await run("lead:negative", ">", "guessLesson:0");
+  await run("lead:negative", ">", "guessLesson:1");
+  await expect(feedback("retry")).toContainText("isn’t used up");
+  await run("guessLesson:0", ">", "guessLesson:0");
   await expect(feedback("pending")).toContainText("It stays lit");
   await run(">", "lead:positive");
   await expect(feedback("miss")).toContainText("bulb went dark");
@@ -67,6 +69,17 @@ test("all seven lessons by touch, including an unmarked probe test and the new r
   await run(
     ">",
     "guessLesson:1",
+    ">",
+    // Out from the supply, into the eye and home again.
+    "@cathode",
+  );
+  await note("Follow the red cable");
+  await run(
+    "@+",
+    ">",
+    "@anode",
+    ">",
+    "@-",
     ">",
     "guessLesson:1",
     ">",
@@ -169,7 +182,7 @@ test("one-time fresh link, reload, backup restoration and manual restart", async
   await note("Make it glow");
   await run("lead:negative", ">");
   await p.goto("./start.html");
-  await note("One wire loose");
+  await note("There and back");
   await run("settings", "restore", "replace");
   await note("The dark eye");
   await run("settings", "fresh", "confirmFresh");
@@ -298,4 +311,31 @@ test("answer feedback stays visible with reduced motion, after reload and on a s
   await expect(reply).toBeInViewport({ ratio: 0.99 });
   await expect(act("advance")).toBeInViewport({ ratio: 0.99 });
   await expect(reply.locator("svg")).toBeVisible();
+});
+
+test("Back returns to an earlier step with its answer, and Next picks up again", async ({
+  page: p,
+}) => {
+  const { run, note, act, meter } = bench(p);
+  await note("Make it glow");
+  await expect(act("rewind")).toHaveCount(0);
+  await run("lessons", "lesson:3", "guessLesson:0", ">", "C", ">");
+  await run("black", "@B6", ">");
+  await note("Listen for the path");
+  await run("red", "@D6");
+  await meter("CONNECTED");
+  await run("rewind");
+  await note("The black tip stays on B6");
+  await run("rewind", "rewind");
+  await note("Step 1 of");
+  await expect(act("rewind")).toHaveCount(0);
+  await run(">", ">", ">");
+  await note("Listen for the path");
+  await meter("CONNECTED");
+  await p.reload();
+  await note("Listen for the path");
+  await run("rewind");
+  await note("The black tip stays on B6");
+  await run(">");
+  await meter("CONNECTED");
 });

@@ -2,7 +2,7 @@
 
 [Open the workshop](https://giantsoup.github.io/little-fixes/)
 
-Eighteen repairs and twenty-three short lessons, from a robot with one loose wire to a stage curtain that opens and closes. The first seven lessons cover loops, breadboard strips, continuity, voltage, LEDs, resistance and schematics. After that, each new repair asks for one lesson first:
+Eighteen repairs and twenty-three short lessons, from a robot with one loose wire to a stage curtain that opens and closes. The first seven lessons cover loops, breadboard strips, continuity, voltage, LEDs, resistance and schematics. **Back** returns to any earlier step with its answer and board as you left them. After the first seven, each new repair asks for one lesson first:
 
 | Chapter                | Repairs                                       | New ideas                                |
 | ---------------------- | --------------------------------------------- | ---------------------------------------- |

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { isHole, leadColor, points, type Board } from "../game";
 import { leads as leadsOf, type Kind } from "../cast";
+import { feeds } from "../feed";
 import { fixtures, pin as pinOf, railed } from "../jobs";
 import models from "./cast.json";
 import { lampKit, postHeight, type LampState } from "./lamp";
@@ -775,6 +776,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
       rects.gadget,
       rects.board,
       rects.meter,
+      rects.supply,
       buttons.get("red"),
       buttons.get("black"),
       b.red,
@@ -827,6 +829,38 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
           );
           leads.add(c);
         }
+      // Out from the supply on red, and back on black.
+      if (rects.board.w && css("+")) {
+        const end = (id: string) => {
+          const q = landing(id),
+            r = rects.board;
+          return {
+            x: r.x + r.w / 2 + (q.x / 45) * r.w,
+            y: r.y + r.h / 2 + ((q.y - 4.4) / 45) * r.w,
+          };
+        };
+        for (const { id, points } of feeds(
+          rects.supply,
+          { "+": end("+"), "-": end("-") },
+          rects.gadget,
+          rects.space,
+        )) {
+          const spot = new T.Object3D(),
+            p = points.map(({ x, y }) => {
+              at(spot, x, y, desk + 0.09);
+              return spot.position.clone();
+            });
+          p[9] = local(id, -1.15);
+          p[9].z -= 4.4 * scale;
+          p[8].y = p[9].y;
+          const path = new T.CurvePath<T.Vector3>();
+          for (let i = 0; i < 9; i += 3)
+            path.add(
+              new T.CubicBezierCurve3(p[i], p[i + 1], p[i + 2], p[i + 3]),
+            );
+          cords.add(cable(path, 0.072, id === "+" ? 0xd12a18 : 0x1c1b1d, 90));
+        }
+      }
       for (const id of ["red", "black"] as const) {
         const { g: p, ring } = probes[id];
         const home = buttons.get(id),
