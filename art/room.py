@@ -427,7 +427,15 @@ place(model("planter_pot_clay"), pot, 13)
 soil = cyl(DARK, pot[0], pot[1], pot[2] + 2.2, 1.45, 0.2)
 px, py, pz = pot[0], pot[1], pot[2] + 2.7
 vine([(px, py, pz), (px - 1.4, py - 0.6, pz + 1.0), (px - 3.0, py - 0.2, pz + 0.5), (px - 3.6, py, pz - 1.6), (px - 3.5, py, pz - 4.2), (px - 3.9, py - 0.1, pz - 6.6)], 0.72)
-vine([(px, py, pz), (px - 1.0, py - 1.2, pz + 0.3), (px - 1.9, py - 1.5, pz - 1.4), (px - 2.2, py - 1.4, pz - 3.8), (px - 2.7, py - 1.3, pz - 6.3), (px - 2.5, py - 1.3, pz - 8.4)], 0.7)
+# Clear the cabinet lip before trailing down in front of the drawer pulls.
+vine([
+    (px, py, pz),
+    (px - 1.2, py - 1.0, pz + 0.35),
+    (px - 2.95, py - 2.0, pz - 1.25),
+    (px - 3.15, py - 2.45, pz - 3.6),
+    (px - 3.45, py - 2.55, pz - 6.1),
+    (px - 3.3, py - 2.55, pz - 8.15),
+], 0.7)
 vine([(px, py, pz), (px - 1.2, py, pz + 2.2), (px - 3.2, py + 1.2, pz + 2.9), (px - 5.4, py + 2, pz + 2.6), (px - 7.2, py + 2.4, pz + 1.7), (px - 8.0, py + 2.4, pz + 0.4)], 0.78)
 vine([(px, py, pz), (px + 0.2, py - 1, pz + 1.6), (px - 1.5, py - 1.0, pz + 2.6), (px - 3.6, py, pz + 2.0), (px - 4.6, py + 0.6, pz + 0.6)], 0.8)
 for k in range(5):
