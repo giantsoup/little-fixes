@@ -70,7 +70,7 @@ The simulator (`src/circuit.ts`) solves the whole circuit at every step. It uses
 
 - LEDs drop 2 V (blue 3 V), diodes 0.7 V, and neither changes with temperature.
 - A transistor multiplies its base current by 50 and keeps 0.2 V when fully on.
-- Capacitors have exactly their marked value. The 555 runs from its textbook thresholds.
+- Capacitors have exactly their marked value and work either way round. The 555 runs from its textbook thresholds.
 - Gates read under 1.5 V as no and over 3.5 V as yes. Anything between, or an input connected to nothing, is undecided and drifts.
 
 `src/jobs.ts` holds each project's board, parts and hidden devices. `src/bench.ts` holds its test sheet and the checks behind the stamp. `src/advanced.ts` holds Lessons 8 to 20.

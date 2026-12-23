@@ -22,6 +22,7 @@ export function recorder(onMove: () => void) {
     rises: number[] = [],
     marks = [0.25, 0.75],
     held = false,
+    moved = false,
     grabbed = -1;
   const x = (t: number) =>
     left + ((t - start()) / trace.span) * (wide - left - 4);
@@ -87,7 +88,7 @@ export function recorder(onMove: () => void) {
   };
   el.addEventListener("pointerdown", (e) => {
     if (!trace.roll) return;
-    held = true;
+    held = moved = true;
     const at = share(e);
     grabbed = Math.abs(at - marks[0]) <= Math.abs(at - marks[1]) ? 0 : 1;
     el.setPointerCapture(e.pointerId);
@@ -110,10 +111,15 @@ export function recorder(onMove: () => void) {
     get held() {
       return held;
     },
+    /** Whether the player has placed a marker on this stretch of paper. */
+    get moved() {
+      return moved;
+    },
     /** Freezes the paper so the markers can be lined up. */
     hold(on: boolean) {
       held = on;
       if (on) return;
+      moved = false;
       samples = [];
       rises = [];
     },
@@ -121,7 +127,7 @@ export function recorder(onMove: () => void) {
       trace = next;
       samples = [];
       rises = [];
-      held = false;
+      held = moved = false;
       paint();
     },
     add(t: number, v: number) {

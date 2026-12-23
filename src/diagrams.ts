@@ -191,7 +191,7 @@ const drawings: Partial<Record<Kind, Drawing>> = {
   ],
   doorbell: [
     184,
-    "Two NOR gates. The bell and clear buttons each feed one gate, and each gate’s output feeds the other gate. The lower output is the light.",
+    "Two NOR gates. The bell and clear buttons each feed one gate, and each gate’s output feeds the other gate. The output of the gate with Clear is the light.",
     box(6, 24, 46, 26, "Clear") +
       box(6, 118, 46, 26, "Bell") +
       line(

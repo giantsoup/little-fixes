@@ -19,6 +19,8 @@ type Page = {
   quote: string;
   brief: string;
   predict?: Prediction;
+  /** How the test sheet gets filled in. */
+  how?: string;
   hints: [string, string, string];
 };
 const seen = (key: string) => (b: Board) => b.sheet[key] !== undefined;
@@ -36,6 +38,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: seen("blueAlone"),
       why: "Both eyes share one resistor. Amber holds that shared point at 2 V, and blue needs 3 V.",
     },
+    how: "Put the probes on either side of an eye’s resistor. The sheet divides the volts by the ohms. Then unplug each eye in turn.",
     hints: [
       "Trace both eyes back to +5 V. How many resistors do they pass?",
       "Each eye needs a resistor of its own. For blue, 5 V − 3 V leaves 2 V. Divide by 0.0045 A.",
@@ -54,8 +57,9 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: seen("total"),
       why: "The supply feeds every path, including one that does nothing useful.",
     },
+    how: "Break the loop, bridge the gap with the probes on mA, and the sheet notes the reading.",
     hints: [
-      "Measure the total first. Lift the orange lead out of A2, then put red on +5 V and black on A2’s strip.",
+      "Measure the total first. Lift the red lead out of A2, then put red on +5 V and black on A2’s strip.",
       "The lamp takes 4.41 mA. Subtract that from the total. Which other parts touch the same strip as the 680 Ω resistor?",
       "The 330 Ω resistor from I2 to I8 runs straight from the supply to 0 V. Take it out and close the loop again.",
     ],
@@ -72,6 +76,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => seen("alone")(b) && seen("loaded")(b),
       why: "The box gives current a second path beside the lower resistor, so the lower share shrinks.",
     },
+    how: "Keep the probes on Box + and 0 V, with the box unplugged and then connected.",
     hints: [
       "You need a divider. The upper resistor goes from +5 V to Box +, and the lower one from Box + to 0 V.",
       "The lower one should be about twice the upper one. If the voltage sags with the box connected, use smaller values.",
@@ -91,6 +96,7 @@ export const pages: Partial<Record<Kind, Page>> = {
         seen("forward")(b) && b.parts.some((p) => p.kind === "diode"),
       why: "The diode keeps 0.7 V, so the resistor gets 2.3 V rather than 3 V.",
     },
+    how: "Put the probes on either side of the resistor. The sheet works out the current. Then turn the batteries around and back.",
     hints: [
       "A diode in the loop blocks backwards current. The stripe faces 0 V.",
       "Now the resistor gets 5 − 2 − 0.7 = 2.3 V. Divide that by 0.0045 A and pick the nearest part.",
@@ -106,9 +112,10 @@ export const pages: Partial<Record<Kind, Page>> = {
       ask: "Yours reads 4.41 mA. Will 680 Ω do for all twenty?",
       options: ["Yes", "No"],
       answer: "No",
-      known: (b) => (b.sheet.most ?? 0) > 5,
+      known: (b) => (b.sheet.most ?? 0) > 5 || b.sheet.batch === 20,
       why: "At 5.25 V with a low resistor it reaches 5.03 mA.",
     },
+    how: "Set the supply and the resistor to the worst pair at each end. Then build twenty.",
     hints: [
       "Find the brightest badge first. Set the supply and the resistor to whatever pushes the most current.",
       "680 Ω goes just over 5 mA and 1 kΩ falls under 3 mA. The answer is between them.",
@@ -127,6 +134,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: () => true,
       why: "Between 2 and 3 V the moth might do either. Aim well past the limit.",
     },
+    how: "Keep the probes on Moth in and 0 V while you move the blind.",
     hints: [
       "Measure from Moth in to 0 V with the blind open, half shut and shut. Which reading is wrong?",
       "The sensor is 1 kΩ in bright light, 5 kΩ in the evening and 100 kΩ in the dark. Its partner should sit between 5 and 100 kΩ.",
@@ -139,6 +147,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       "The chime signal is there. It just isn’t strong enough for the lamp.",
     brief:
       "The lamp takes 40 mA. The chime signal can give 5 mA at most. Let the transistor carry the lamp’s current.",
+    how: "With the chime on, measure across the base resistor, then Lamp + to Lamp −, then collector to emitter. Turn the chime off last.",
     hints: [
       "The lamp goes between +5 V and the transistor’s collector. The emitter goes to 0 V.",
       "The chime feeds the base through a resistor. (5 − 0.7) ÷ R should be over 0.8 mA with room to spare, and under 5 mA.",
@@ -157,6 +166,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => b.measured,
       why: "It started part full, so it had less filling to do.",
     },
+    how: "Each press of Start fills in one run.",
     hints: [
       "Start goes through a resistor to Wake. A capacitor goes from Wake to 0 V.",
       "Reaching 3.2 V takes about R × C. You want close to 5 seconds. 100 µF is 0.0001 F.",
@@ -166,7 +176,7 @@ export const pages: Partial<Record<Kind, Page>> = {
   lighthouse: {
     title: "The lighthouse",
     quote:
-      "First it was dark. Then it just stayed on. The ships are complaining.",
+      "First it was dark. Then it wouldn’t stop flickering. The ships are complaining.",
     brief:
       "One flash a second, within a tenth. Check the chip’s power before anything else.",
     predict: {
@@ -176,6 +186,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: (b) => (b.sheet.period ?? 0) > 0.5,
       why: "The capacitor fills and empties through it, so each beat takes longer.",
     },
+    how: "Put the probes on pins 8 and 1. Then hold the chart, drag A and B to the start of two flashes, and record.",
     hints: [
       "Measure from pin 8 to pin 1. If the chip has no power, look closely at the jumper to pin 8.",
       "Pin 8 is E6. Once it runs, one beat takes 0.693 × (10,000 + 2 × R) × 0.00001 seconds. What should R be?",
@@ -188,6 +199,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       "It should take both of us. Sometimes it opens when the cat walks past.",
     brief:
       "Only both keys together should open it. Check every pair twice, since one lucky pass proves nothing.",
+    how: "Set the keys, then check the pair. Come back to each pair for its second check.",
     hints: [
       "Hold key A and leave key B alone. Watch the lock for a few seconds.",
       "One input has a resistor holding it at 0 V when its key is released. The other has nothing.",
@@ -206,6 +218,7 @@ export const pages: Partial<Record<Kind, Page>> = {
       known: seen("both"),
       why: "Clear forces the light’s own gate to say no, whatever the bell does. Whichever button you let go last decides what’s remembered.",
     },
+    how: "Press Clear once, then follow the lines from the top.",
     hints: [
       "The light flickers because each gate has one input connected to nothing.",
       "Each NOR gate’s output should go to the other gate’s free input.",
@@ -217,6 +230,7 @@ export const pages: Partial<Record<Kind, Page>> = {
     quote: "Three people have fixed it. That’s rather the problem.",
     brief:
       "It should flash once a second with a coin in, and rest without one. Two things are wrong. Find both, name them, then fix them.",
+    how: "Name both faults, fix them, put a coin in, then test.",
     hints: [
       "Split it in half. Is pin 3 of the 555 ticking once a second? That tells you which side to search.",
       "Check that each chip has 5 V between its power legs. Then check each input, the LED’s direction, and every plug against its strip.",
@@ -247,7 +261,7 @@ const jukeFix = [
   "Move the plug in H10 to H11.",
   "Swap the 6.8 kΩ resistor from A5 to A9 for 68 kΩ.",
   "Swap the LED’s two leads.",
-  "Move the plug in J16 to J17.",
+  "Fit a jumper from J17 to the bottom rail.",
   "Fit 10 kΩ from J12 to the bottom rail.",
 ];
 
@@ -427,7 +441,13 @@ function sheet(k: Kind, b: Board, news: string[]) {
       known = v !== undefined;
     if (known && !ok(v) && miss) comment ||= miss(v);
     const digits =
-      unit === "s" ? 1 : unit === "of 2" || unit === "of 20" ? 0 : 2;
+      key === "period"
+        ? 2
+        : unit === "s"
+          ? 1
+          : unit === "of 2" || unit === "of 20"
+            ? 0
+            : 2;
     const value = !unit ? "" : `${v?.toFixed(digits)} ${unit}`;
     const wants =
       goal &&
@@ -504,6 +524,7 @@ export function ticket(s: State, b: Board, r: Result, x: Extras) {
         : "");
   if (!lab) {
     html += sheet(k, b, x.news);
+    if (page.how && !filled(k, b)) html += `<p class="small">${page.how}</p>`;
     if (!repaired && b.power && filled(k, b) && !b.out && !b.knob.reverse) {
       const why = works(k, b);
       if (why)

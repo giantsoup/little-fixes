@@ -136,10 +136,12 @@ export function example(reverse = false, branch = false) {
   if (branch) parts.push(edge("branch", reverse ? "B11" : "B7", "B16", 330));
   return parts;
 }
-const haunt = () => {
-  const one = Math.floor(Math.random() * 5);
-  return [one, (one + 1 + Math.floor(Math.random() * 4)) % 5].sort();
-};
+/** Two different faults, and never the same two twice running. */
+export function haunt(last: number[] = []): number[] {
+  const one = Math.floor(Math.random() * 5),
+    pair = [one, (one + 1 + Math.floor(Math.random() * 4)) % 5].sort();
+  return pair.join() === last.join() ? haunt(last) : pair;
+}
 export function board(job: Job, faults = haunt()) {
   const k = kind(job);
   const parts =

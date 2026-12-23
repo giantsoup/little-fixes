@@ -250,7 +250,7 @@ export function laterPages(
     fail:
       b.red && b.black && !reading(black, red)
         ? reading(red, black)
-          ? "The probes are swapped. Put black on the lower side."
+          ? "The probes are swapped. Put black on the lower-voltage side."
           : "Put one tip on each marked point."
         : "",
   });
@@ -391,7 +391,7 @@ export function laterPages(
         {
           ...probe("D2", "+"),
           title: "Move the gap",
-          why: "The jumper is back, and now the orange supply wire is missing. That gap is at the very start of the loop.",
+          why: "The jumper is back, and now the red supply wire is missing. That gap is at the very start of the loop.",
           task: "Put red on +5 V and black on D2.",
           done: amps > 4 && !has("s"),
           success:
@@ -546,7 +546,7 @@ export function laterPages(
           title: "The toll",
           why: "A <b>diode</b> lets current through one way only, toward the end with the stripe. It keeps a small toll for itself.",
           task: "Measure across it. Put red on E2 and black on E6.",
-          done: near(volts, 0.7),
+          done: near(volts, 0.7) && (volts ?? 0) > 0,
           success:
             "0.70 V. The diode keeps about 0.7 V whenever current passes through it, so the rest of the circuit gets 4.3 V.",
           demo: pair("E6", "E2"),
@@ -837,7 +837,7 @@ export function laterPages(
       return [
         {
           title: "Fill it up",
-          why: "A <b>capacitor</b> stores charge, like a jar filling from a tap. The resistor decides how fast it fills. The chart draws its voltage.",
+          why: "A <b>capacitor</b> stores charge, like a jar filling from a tap. The resistor decides how fast it fills. The chart draws its voltage. Ours works either way round. A real one this size has a stripe that must face 0 V.",
           task: "Press Start and watch.",
           controls: start,
           act: empty,
@@ -974,7 +974,7 @@ export function laterPages(
           chart: true,
           done: c1?.uf === 1,
           success:
-            "Ten flashes a second. At that speed your eyes start to see a steady glow.",
+            "A tenth of the time for each beat, so about ten flashes a second. Past about fifty, your eyes would see a steady glow.",
           demo: () => {
             c1!.uf = 1;
           },

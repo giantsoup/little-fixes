@@ -175,7 +175,7 @@ export const seated = (k: Kind) =>
   );
 
 /** The electrical side of a seated part. */
-function wake(f: Fixture, spare: boolean): Device[] {
+function wake(f: Fixture): Device[] {
   const p = (n: number) => pin(f, n);
   if (f.kind === "transistor")
     return [{ kind: "npn", id: f.id, c: p(1), b: p(2), e: p(3) }];
@@ -208,11 +208,9 @@ function wake(f: Fixture, spare: boolean): Device[] {
     out: p(out),
     ...power,
   });
-  const pair =
-    f.label === "AND"
-      ? [gate("", "and", 1, 2, 3), gate("2", "and", 4, 5, 6)]
-      : [gate("", "nor", 2, 3, 1), gate("2", "nor", 5, 6, 4)];
-  return spare ? pair : pair.slice(0, 1);
+  return f.label === "AND"
+    ? [gate("", "and", 1, 2, 3), gate("2", "and", 4, 5, 6)]
+    : [gate("", "nor", 2, 3, 1), gate("2", "nor", 5, 6, 4)];
 }
 
 /** The light sensor's resistance with the blind open, half shut and shut. */
@@ -309,10 +307,7 @@ export function rigFor(k: Kind, { out, knob }: Setup): Rig {
   return {
     devices: [
       ...own.filter((d) => d.id !== out),
-      // Unused gates in a chip are left out rather than reported as undecided.
-      ...(fixtures[k] ?? []).flatMap((f) =>
-        wake(f, k !== "jar" && k !== "jukebox"),
-      ),
+      ...(fixtures[k] ?? []).flatMap(wake),
     ],
     volts: 5 + 0.25 * (knob.supply ?? 0),
     reverse: !!knob.reverse,
@@ -359,7 +354,7 @@ export function jukebox(faults: number[]) {
     edge("k", "coin", "G12"),
     ...(has(4) ? [] : [edge("pd", "J12", "Q9", 10000)]),
     edge("v2", "P11", "A11"),
-    edge("g2", has(3) ? "J16" : "J17", "Q17"),
+    ...(has(3) ? [] : [edge("g2", "J17", "Q17")]),
     edge("r3", "I13", "I9", 680),
     edge("a", "anode", has(2) ? "Q13" : "G9"),
     edge("c", "cathode", has(2) ? "G9" : "Q13"),

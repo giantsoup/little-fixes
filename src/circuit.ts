@@ -88,7 +88,9 @@ export const drop = 0.7,
 /** Logic levels: below is no, above is yes, between is anyone's guess. */
 export const low = 1.5,
   high = 3.5;
-const leak = 1e-10;
+const leak = 1e-10,
+  /** Less than a leak between two blocked parts can pass, in mA. */
+  trickle = 1e-12;
 
 function strip(id: string): string {
   const hole = /^([A-JPQ])([1-9]|1[0-7])$/.exec(id);
@@ -261,7 +263,7 @@ export function solve(
    * One guess at which devices conduct: 0 is off, 1 is on, 2 is a transistor held fully
    * on, and −1 is an LED forced backwards.
    */
-  function attempt(modes: number[]) {
+  function attempt(modes: number[], soft = 0) {
     const known = new Map<string, number>();
     const touch = (id: string) => {
       if (!fixed.has(id) && !known.has(id)) known.set(id, known.size);
@@ -332,6 +334,7 @@ export function solve(
       into(d.b, at, -1);
       add(at, d.a, 1);
       add(at, d.b, -1);
+      rows[at][at] -= soft;
       rows[at][n] += modes[i] < 0 ? -d.back! : d.volts;
       if (!d.c) return;
       if (modes[i] === 2) {
@@ -372,8 +375,8 @@ export function solve(
         if (across > d.volts + 1e-9) wrong = [i, d.c ? 2 : 1];
         else if (d.back && -across > d.back + 1e-9) wrong = [i, -1];
       } else if (modes[i] < 0) {
-        if (flow[i] > -1e-9) wrong = [i, 0];
-      } else if (flow[i] < 1e-9) wrong = [i, 0];
+        if (flow[i] > -trickle) wrong = [i, 0];
+      } else if (flow[i] < trickle) wrong = [i, 0];
       else if (d.c && modes[i] === 2 && lift[i] > gain * flow[i] + 1e-9)
         wrong = [i, 1];
       else if (
@@ -392,12 +395,12 @@ export function solve(
       meterMA: gauge < 0 ? 0 : x[gauge],
     };
   }
-  function analog() {
+  function analog(soft = 0) {
     let modes = active.map(() => 0);
     const tried = new Set<string>();
     while (!tried.has(modes.join())) {
       tried.add(modes.join());
-      const guess = attempt(modes);
+      const guess = attempt(modes, soft);
       if (!guess) break;
       if (!guess.wrong) return { modes, ...guess };
       const [at, to] = guess.wrong;
@@ -414,16 +417,35 @@ export function solve(
         rest = Math.floor(rest / c.length);
         return pick;
       });
-      const guess = attempt(modes);
+      const guess = attempt(modes, soft);
       if (guess && !guess.wrong) return { modes, ...guess };
     }
     return null;
+  }
+
+  /** Nothing limits the current somewhere. A little imaginary resistance shows where. */
+  function overload() {
+    const rough = analog(1e-3);
+    const worst = rough
+      ? active
+          .map((d, i) => ({ d, i: Math.abs(rough.flow[i]) }))
+          .filter(({ i }) => i > 20)
+      : [];
+    if (worst.some(({ d }) => d.c))
+      return "Too much current into the transistor’s base. It needs a series resistor.";
+    if (worst.some(({ d }) => d.volts !== drop))
+      return "LED overload. Add a series resistor.";
+    return worst.length
+      ? "Diode overload. Nothing limits its current."
+      : "Something here has nothing limiting its current. Add a series resistor.";
   }
 
   // Chips look at their inputs, set their outputs, and look again until nothing changes.
   const chips = rig.devices.filter(
     (d) => d.kind === "gate" || d.kind === "timer",
   );
+  // A gate whose output goes nowhere can float all it likes.
+  const used = new Set(parts.flatMap((p) => [node(p.a), node(p.b)]));
   let state: ReturnType<typeof analog> = null,
     undecided: string[] = [];
   for (let round = 0; round < 24; round++) {
@@ -459,7 +481,11 @@ export function solve(
         const v = read(id);
         if (v !== null && v - base < low) return false;
         if (v !== null && v - base > high) return true;
-        if (!undecided.includes(id)) undecided.push(id);
+        if (
+          !undecided.includes(id) &&
+          (d.kind !== "gate" || used.has(node(d.out)))
+        )
+          undecided.push(id);
         return !!memory.noise[id];
       };
       const was = !!memory.chips[d.id];
@@ -487,7 +513,7 @@ export function solve(
     }
     if (!changed && round) break;
   }
-  if (!state) return off("LED overload. Add a series resistor.");
+  if (!state) return off(overload());
   const { volts, firm, modes, flow, lift } = state;
   const mA: Record<string, number> = {};
   const total = new Map<string, number>();
@@ -503,7 +529,7 @@ export function solve(
     spend(l.a, l.b, i);
   }
   active.forEach((d, i) => {
-    mA[d.id] = flow[i];
+    mA[d.id] = Math.abs(flow[i]) < 1e-8 ? 0 : flow[i];
     spend(d.a, d.b, flow[i]);
     if (d.c) {
       mA[d.id + "-c"] = lift[i];

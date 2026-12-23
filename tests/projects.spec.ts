@@ -4,7 +4,7 @@ import { chapterOf, projects, type Project } from "../src/jobs";
 import { titleOf } from "../src/ticket";
 
 /** Starts from a workshop where everything before `next` is finished. */
-async function arrive(p: Page, next: Project, faults = [0, 4]) {
+async function arrive(p: Page, next: Project, faults = [0, 4], gold = false) {
   const s = fresh(),
     i = projects.indexOf(next);
   s.done = projects.slice(0, i);
@@ -12,6 +12,7 @@ async function arrive(p: Page, next: Project, faults = [0, 4]) {
   s.job = "radioLab";
   s.shelf = true;
   s.boards.jukebox = board("jukebox", faults);
+  if (gold) s.boards.jukebox.sheet.earned = 1;
   await p.locator('[data-act="settings"]').tap();
   await p.locator("#file").setInputFiles({
     name: "save.json",
@@ -352,11 +353,28 @@ test("later chapters stay locked, and the jukebox can be haunted again", async (
   await turn(4);
   await expect(p.locator('#shelf [data-act^="job:"]')).toHaveCount(0);
 
-  await arrive(p, "watch");
+  await arrive(p, "watch", [0, 4], true);
   await turn(4);
+  await expect(p.locator("#shelf .gold")).toHaveCount(1);
   await run("job:jukeboxLab", "again");
   await expect(note).toContainText("What’s wrong? Pick two.");
   await expect(act("stamp")).toHaveCount(0);
+  await run("shop");
+  await expect(p.locator("#shelf .gold")).toHaveCount(1);
+});
+
+test("a save from the shelf opens on the shelf in Detailed", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() =>
+    localStorage.setItem("little-fixes:graphics", "detailed"),
+  );
+  await p.reload();
+  await expect(p.locator("html")).toHaveClass(/detailed/, { timeout: 15000 });
+  await expect(p.locator("#boot")).toBeHidden({ timeout: 15000 });
+  await arrive(p, "torch");
+  await expect(p.locator("body")).toHaveClass(/settled/);
+  await expect(p.locator("#shelf article").first()).toHaveCSS("opacity", "1");
 });
 
 test("with everything repaired the shop runs together", async ({ page: p }) => {

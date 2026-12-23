@@ -13,6 +13,7 @@ import {
   board,
   checked,
   fresh,
+  haunt,
   example,
   edge,
   leadColor,
@@ -617,7 +618,7 @@ function shelf() {
         : ready
           ? btn("lesson:" + lesson, "Learn: " + titles[lesson - 1], "orange")
           : `<small>${before === "robot" ? "Repair the robot first" : "Lesson " + lesson + " · " + titles[lesson - 1]}</small>`;
-    return `<article data-hook="${k}"><div id="s-${k}" class="stand" style="--wide:${Math.min(1.25, sizes[k].units / 78).toFixed(2)}">${done ? "" : icon(open ? "Wrench" : "LockKeyhole")}</div><b>${titleOf(k)}${s.boards[k].sheet.gold && done ? ' <i class="gold">Gold stamp</i>' : ""}</b><div class="row">${button}${k === "radio" && done ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
+    return `<article data-hook="${k}"><div id="s-${k}" class="stand" style="--wide:${Math.min(1.25, sizes[k].units / 78).toFixed(2)}">${done ? "" : icon(open ? "Wrench" : "LockKeyhole")}</div><b>${titleOf(k)}${s.boards[k].sheet.earned && done ? ' <i class="gold">Gold stamp</i>' : ""}</b><div class="row">${button}${k === "radio" && done ? btn("job:compare", "Compare", "orange") : ""}</div></article>`;
   };
   const turn = (to: number, label: string, sign: string) =>
     btn(
@@ -1555,16 +1556,20 @@ function offlineStatus() {
     });
 }
 function calc() {
+  const k = cast(),
+    [least, most] = k === "badge" ? [3, 5] : [indicator.minMA, indicator.maxMA],
+    middle = (least + most) / 2,
+    lost = indicator.ledDrop + (k === "torch" ? 0.7 : 0);
   modalShow(
     "Pick a resistor",
     `
-    <p>For one lit LED and a resistor in a single loop, the same current passes through both. Aim for <b>4–5 mA through ${at(6) ? "this LED" : sheeted() ? "each LED" : "the radio’s indicator LED"}</b>. Start in the middle at 4.5 mA.</p>
+    <p>For one lit LED and a resistor in a single loop, the same current passes through both. Aim for <b>${least}–${most} mA through ${at(6) ? "this LED" : sheeted() ? "each LED" : "the radio’s indicator LED"}</b>. Start in the middle at ${middle} mA.${k === "badge" ? " Then try 4.75 V and 5.25 V, with the resistor 5% either way." : k === "torch" ? " The diode keeps 0.7 V as well." : ""}</p>
     <h3>1 · Find the resistor voltage</h3>
     <div class="row"><label>Supply <input id="supplyV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.supply}"> V</label>
-    <label>LED drop <input id="dropV" type="number" inputmode="decimal" step="any" min="0" value="${indicator.ledDrop}"> V</label></div>
+    <label>${k === "torch" ? "LED + diode" : "LED drop"} <input id="dropV" type="number" inputmode="decimal" step="any" min="0" value="${lost}"> V</label></div>
     <p id="dropResult"></p>
     <h3>2 · Divide volts by target amps</h3>
-    <label>Target <input id="targetMA" type="number" inputmode="decimal" min="0" step="any" value="${targetMA}"> mA</label>
+    <label>Target <input id="targetMA" type="number" inputmode="decimal" min="0" step="any" value="${middle}"> mA</label>
     <div class="ohmWork" id="required" aria-live="polite"></div>
     <h3>3 · Check an available part</h3>
     <div class="row"><label>Test <input id="ohms" type="number" inputmode="decimal" step="any" value="680" min="0"> Ω</label>
@@ -1594,18 +1599,16 @@ function calc() {
       return;
     }
     const actual = currentFor(volts, resistance);
-    const useRange =
-      supply === indicator.supply &&
-      drop === indicator.ledDrop &&
-      ma === targetMA;
+    const useRange = ma === middle;
     const amps = Number((actual / 1000).toPrecision(4));
     result.textContent = `${volts} V ÷ ${resistance} Ω ≈ ${amps} A, or ${actual.toFixed(2)} mA. `;
     if (useRange) {
-      result.textContent += inRange(actual)
-        ? "Within the LED’s 4–5 mA target."
-        : actual > indicator.maxMA
-          ? "Above 5 mA. Try more resistance."
-          : "Below 4 mA. Try less resistance.";
+      result.textContent +=
+        actual >= least && actual <= most
+          ? `Within the ${least}–${most} mA target.`
+          : actual > most
+            ? `Above ${most} mA. Try more resistance.`
+            : `Below ${least} mA. Try less resistance.`;
     } else if (ma > 0) {
       result.textContent +=
         Math.abs(actual - ma) < 1e-8
@@ -1733,7 +1736,7 @@ function stale(was: Part[]) {
   if (!lively(cast()) && stock(was) === stock(b.parts)) return;
   twenty = [];
   for (const key of Object.keys(b.sheet))
-    if (!/^(e\d\d|named|gold|tries)$/.test(key)) delete b.sheet[key];
+    if (!/^(e\d\d|named|gold|earned|tries)$/.test(key)) delete b.sheet[key];
 }
 function commit() {
   clearTools();
@@ -2037,6 +2040,8 @@ function action(act: string) {
           "Hold the chart, then drag A and B to the start of two flashes.",
         );
       const gap = chart.gap();
+      if (!chart.moved)
+        return toast("Drag A and B to the start of two flashes first.");
       if (gap < 0.03) return toast("Drag A and B apart first.");
       b.sheet.period = gap;
       beep(700, 0.12);
@@ -2082,7 +2087,7 @@ function action(act: string) {
       break;
     }
     case "again":
-      s.boards.jukebox = board("jukebox");
+      haunted();
       return changeJob("jukebox");
     case "expect":
       b.sheet["e" + v] = b.sheet["e" + v] === 2 ? 1 : 2;
@@ -2101,6 +2106,8 @@ function action(act: string) {
       if (!p || !allowEdit()) return;
       snapshot();
       [p.a, p.b] = [p.b, p.a];
+      twenty = [];
+      b.sheet = {};
       commit();
       return;
     }
@@ -2253,6 +2260,9 @@ function action(act: string) {
         clearTools();
         dialog.close();
         toast("Workshop restored.");
+        update();
+        stage?.glide(s.shelf, true);
+        return;
       }
       break;
     case "fit":
@@ -2296,7 +2306,9 @@ function action(act: string) {
       if (confirm("Reset this circuit? Other work will stay saved.")) {
         s.boards[s.job] = free()
           ? structuredClone(s.boards[kind(s.job) as Project])
-          : board(s.job);
+          : s.job === "jukebox"
+            ? haunted()
+            : board(s.job);
         changeJob(s.job);
       }
       return;
@@ -2308,6 +2320,7 @@ function action(act: string) {
     case "stamp": {
       if (!pass() || !isProject(s.job)) return;
       const j = s.job;
+      if (b.sheet.gold) b.sheet.earned = 1;
       if (!s.done.includes(j)) s.done.push(j);
       s.boards[(j + "Lab") as Job] = structuredClone(b);
       beep(640);
@@ -2380,6 +2393,13 @@ function action(act: string) {
   update();
 }
 
+/** A freshly haunted jukebox. A gold stamp, once earned, stays earned. */
+function haunted() {
+  const { faults, sheet } = s.boards.jukebox,
+    next = board("jukebox", haunt(faults));
+  if (sheet.earned) next.sheet.earned = 1;
+  return (s.boards.jukebox = next);
+}
 /** A lesson changed the board itself. */
 function rewired() {
   memory.noise = {};

@@ -350,7 +350,7 @@ export const sheets: Partial<Record<Kind, Row[]>> = {
       "under 2",
       "V",
       (v) => v < 2,
-      () => "The moth would wake at lunchtime.",
+      (v) => `The moth ${v > 3 ? "would" : "might"} wake at lunchtime.`,
     ),
     row(
       "light1",
@@ -358,7 +358,10 @@ export const sheets: Partial<Record<Kind, Row[]>> = {
       "under 2",
       "V",
       (v) => v < 2,
-      () => "Too early. It isn’t bedtime yet.",
+      (v) =>
+        v > 3
+          ? "Too early. It isn’t bedtime yet."
+          : "It might wake early. Get it under 2 V.",
     ),
     row(
       "light2",

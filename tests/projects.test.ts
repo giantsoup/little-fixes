@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { board, checked, edge, fits, fresh, jobs, kind } from "../src/game";
+import {
+  board,
+  checked,
+  edge,
+  fits,
+  fresh,
+  haunt,
+  jobs,
+  kind,
+} from "../src/game";
 import {
   batch,
   beat,
@@ -366,4 +375,68 @@ test("a save from before the new chapters keeps its progress and gains the new b
       (projects as readonly string[]).includes(k),
     ),
   );
+});
+
+test("overloads blame the part that's really unprotected, and two blocked parts just stay dark", () => {
+  const dark = rewire(
+    "torch",
+    board("torch").parts,
+    ["j"],
+    [diode("d", "D16", "D11")],
+  );
+  const r = rest("torch", dark);
+  assert.equal(r.trip, null);
+  assert.equal(r.ledMA, 0);
+  const bare = fixes
+    .clock()
+    .map((p) => (p.id === "r" ? edge("r", p.a, p.b) : p));
+  assert.match(rest("clock", bare, { signal: 1 }).trip!, /transistor’s base/);
+  assert.match(
+    rest("torch", [
+      ...board("torch").parts,
+      edge("x", "E2", "F2"),
+      diode("d", "G2", "G8"),
+      edge("y", "H8", "C16"),
+    ]).trip!,
+    /Diode overload/,
+  );
+  assert.match(
+    rest("torch", [
+      ...board("torch").parts.filter((p) => p.id !== "r"),
+      edge("r", "D2", "D7"),
+    ]).trip!,
+    /LED overload/,
+  );
+});
+
+test("night watch: one gate driving the timer's reset pin is a fair design", () => {
+  const b = board("watch");
+  b.parts = [
+    ...b.parts.filter((p) => p.id !== "re"),
+    edge("top", "P5", "A8", 22000),
+    edge("sn", "sensor", "B8"),
+    edge("d", "C8", "G1"),
+    edge("set", "set", "G2"),
+    edge("pd", "J2", "Q5", 10000),
+    edge("n1", "G3", "I12"),
+    edge("rb", "I11", "I13", 1000),
+    edge("b", "H13", "D15"),
+    edge("e", "D16", "Q14"),
+    edge("l", "lampK", "A14"),
+  ];
+  assert.deepEqual(
+    spec.map((c) => watchTest(b, c)),
+    ["dark", "dark", "dark", "dark", "dark", "flash"],
+  );
+  assert.equal(works("watch", b), "");
+});
+
+test("jukebox: a new haunting never repeats the last one", () => {
+  let last = haunt();
+  for (let i = 0; i < 400; i++) {
+    const next = haunt(last);
+    assert.notDeepEqual(next, last);
+    assert.notEqual(next[0], next[1]);
+    last = next;
+  }
 });
