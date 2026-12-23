@@ -36,7 +36,7 @@ export function feeds(
     const end = ends[id],
       a = port(id === "+" ? 0.3 : 0.7),
       run = id === "+" ? out : home;
-    // Zoomed in, a terminal can leave the part of the mat you can see.
+    // Only route cables when there is room between the supply and terminals.
     if (
       end.x < space.x ||
       end.x > a.x - 24 ||

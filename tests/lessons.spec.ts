@@ -353,7 +353,7 @@ test("drag meter leads from the meter and move a placed grip", async ({
   const touch =
     browserName === "chromium" ? await p.context().newCDPSession(p) : null;
   type Point = { x: number; y: number };
-  const drag = async (a: Point, z: Point) => {
+  const drag = async (a: Point, z: Point, target?: string) => {
     if (touch) {
       await touch.send("Input.dispatchTouchEvent", {
         type: "touchStart",
@@ -368,6 +368,7 @@ test("drag meter leads from the meter and move a placed grip", async ({
       await p.mouse.down();
       await p.mouse.move(z.x, z.y, { steps: 4 });
     }
+    if (target) await expect(p.locator("#glass")).toContainText(target);
     await expect(p.locator("#floating > svg > circle")).toBeVisible();
     await meter("— —");
     if (touch)
@@ -379,10 +380,10 @@ test("drag meter leads from the meter and move a placed grip", async ({
     await expect(p.locator("#floating > svg > circle")).toHaveCount(0);
   };
   const hole = (id: string) => point(`[data-contact="${id}"]`);
-  await drag(await point('[data-probe="black"]'), await hole("B6"));
+  await drag(await point('[data-probe="black"]'), await hole("B6"), "B6");
   await expect(act("black")).toContainText("B6");
   await run(">");
-  await drag(await point('[data-probe="red"]'), await hole("D6"));
+  await drag(await point('[data-probe="red"]'), await hole("D6"), "D6");
   await meter("CONNECTED");
   await run(">");
   const d = await hole("D6");
@@ -391,7 +392,7 @@ test("drag meter leads from the meter and move a placed grip", async ({
     : { x: d.x + 42, y: d.y + 46 };
   await drag(grip, { x: 20, y: 20 });
   await meter("CONNECTED");
-  await drag(grip, await hole("G6"));
+  await drag(grip, await hole("G6"), "G6");
   await expect(act("red")).toContainText("G6");
   await meter("OPEN");
 });

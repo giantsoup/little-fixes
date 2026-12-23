@@ -240,10 +240,17 @@ test("mouse play, tablet layout, magnifier, alternative build and reversed probe
   const click = async (id: string) => act(id).click();
   const point = async (id: string) => hole(id).click();
   const board = p.locator("#board");
-  const base = (await board.boundingBox())!.width;
-  await click("zoom");
-  expect((await board.boundingBox())!.width).toBeGreaterThan(base);
-  await click("fit");
+  const base = await board.boundingBox();
+  await expect(p.locator('[data-act="zoom"], [data-act="fit"]')).toHaveCount(0);
+  await hole("E11").hover();
+  await p.mouse.wheel(0, -400);
+  await p.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  expect(await board.boundingBox()).toEqual(base);
   await click("collapse");
   await click("collapse");
   await click("finishPractice");
@@ -328,10 +335,8 @@ test("two-finger gesture cancels a pending drag without editing the circuit", as
   await event("touchStart", fingers);
   await event("touchMove", [{ ...fingers[0], x: a.x + 90 }, fingers[1]]);
   await event("touchEnd", []);
-  await expect
-    .poll(async () => (await hole("E5").boundingBox())!.width)
-    .toBeGreaterThan(z.width);
-  await touch("fit");
+  expect(await hole("E5").boundingBox()).toEqual(z);
+  await expect(p.locator("#glass")).toBeHidden();
   await touch("power");
   await expect(p.locator("#message")).toContainText("dark");
 });

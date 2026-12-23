@@ -141,7 +141,7 @@ test("short landscape layout keeps the full board in reach with reduced motion",
     expect(r!.y).toBeGreaterThanOrEqual(box!.y);
     expect(r!.y + r!.height).toBeLessThanOrEqual(box!.y + box!.height);
   }
-  await tap("zoom");
+  await expect(p.locator('[data-act="zoom"], [data-act="fit"]')).toHaveCount(0);
   const width = (await hole(p, "E11").boundingBox())!.width;
   await tap("shop");
   await expect(p.locator("body")).toHaveClass(/still/);
@@ -150,7 +150,6 @@ test("short landscape layout keeps the full board in reach with reduced motion",
   ).toBe(0);
   await p.locator("#shelf .resume").tap();
   expect((await hole(p, "E11").boundingBox())!.width).toBeCloseTo(width);
-  await tap("fit");
   await tap("collapse");
   await hole(p, "E15").tap();
   await hole(p, "E16").tap();

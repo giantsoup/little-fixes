@@ -372,3 +372,13 @@ test("the motor demonstration needs a real protected shutdown", () => {
   lessonEvent(s.course, b, stop);
   assert.equal(courseView(s, b, stop).card.done, true);
 });
+
+test("old zoomed saves reopen at full board size without losing progress", () => {
+  const original = fresh();
+  original.course.completed = [1, 2];
+  original.boards.lesson.black = "B6";
+  const old = structuredClone(original);
+  for (const board of Object.values(old.boards))
+    Object.assign(board, { zoom: 2, x: 9, y: -6 });
+  assert.deepEqual(checked(old), original);
+});

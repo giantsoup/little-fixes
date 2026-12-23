@@ -377,6 +377,9 @@ export function checked(input: unknown): State {
       b.readings.some((x) => typeof x !== "string" || x.length > 80)
     )
       bad();
+    // Keep v1 backups readable by older builds, but discard saved pan and zoom.
+    b.x = b.y = 0;
+    b.zoom = 1;
     const seen: Part[] = [];
     for (const p of b.parts) {
       if (

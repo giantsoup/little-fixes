@@ -1261,33 +1261,10 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     }
     dirty = leaning = false;
     pin();
-    paint();
+    renderer.render(scene, cam);
     rolling = !home;
     if (home) rest();
     if (rolling) wake();
-  }
-  function paint() {
-    const zoomed = t === 0 && view!.board.zoom > 1.001;
-    const inside = [
-      board,
-      leads,
-      ...[gadgets.get(artOf(active()))?.g ?? []].flat(),
-      shadowOf("board"),
-      shadowOf("gadget"),
-    ];
-    if (!zoomed) return renderer.render(scene, cam);
-    // A magnified board stays within its part of the bench.
-    const was = inside.map((o) => o.visible);
-    inside.forEach((o) => (o.visible = false));
-    renderer.autoClear = true;
-    renderer.render(scene, cam);
-    inside.forEach((o, i) => (o.visible = was[i]));
-    const s = rects.space;
-    renderer.setScissor(s.x, h - s.y - s.h, s.w, s.h);
-    renderer.setScissorTest(true);
-    renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, cam);
-    renderer.setScissorTest(false);
   }
   function wake() {
     if (!frame && !disposed) frame = requestAnimationFrame(tick);

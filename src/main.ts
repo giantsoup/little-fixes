@@ -351,11 +351,6 @@ const currentProject = (): Project => {
   const k = kind(learning() ? s.course.back : s.job);
   return isProject(k) ? k : (upNext(s) ?? projects.at(-1)!);
 };
-function fit() {
-  b.x = b.y = 0;
-  b.zoom = 1;
-  update();
-}
 function header() {
   $("nav").innerHTML =
     btn("lessons", "Lessons", learning() && !s.shelf ? "on" : "", "BookOpen") +
@@ -373,11 +368,8 @@ function header() {
     icon("Check") +
     saved +
     "</span>" +
-    (!s.shelf && !at(1)
-      ? (learning() ? "" : ib("undo", "Undo", "Undo2")) +
-        ib("zoom", "Zoom board", "ZoomIn") +
-        ib("fit", "Fit board", "Scan") +
-        '<span class="separator"></span>'
+    (!s.shelf && !learning()
+      ? ib("undo", "Undo", "Undo2") + '<span class="separator"></span>'
       : "") +
     ib("help", "How to play", "BookOpen") +
     ib("sound", s.mute ? "Unmute" : "Mute", s.mute ? "VolumeX" : "Volume2") +
@@ -1037,12 +1029,9 @@ function layout() {
   const clearance = (stage && k !== "robot" ? 27.4 : 24.4) + extra,
     rise = clearance + gh,
     span = stage && !loose ? rise + 19 + extra : extra ? 60.6 : 55;
-  // In the workshop view the whole board sits on the mat, whatever the bench zoom.
-  const zoom =
-    stage && s.shelf ? { x: 0, y: 0, k: 1 } : { x: b.x, y: b.y, k: b.zoom };
-  const scale = Math.min(w / 50, h / (bare ? 41 : span)) * zoom.k;
+  const scale = Math.min(w / 50, h / (bare ? 41 : span));
   const size = scale * 45;
-  const x = w / 2 + zoom.x * scale,
+  const x = w / 2,
     middle = bare
       ? 0
       : stage
@@ -1052,7 +1041,7 @@ function layout() {
         : extra
           ? 6.4
           : 6.8,
-    y = h / 2 + (middle + zoom.y) * scale;
+    y = h / 2 + middle * scale;
   Object.assign($("board").style, {
     width: size + "px",
     top: y + "px",
@@ -2362,7 +2351,7 @@ function action(act: string) {
     case "help":
       return modalShow(
         "Bench guide",
-        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Drag a probe to a contact, or tap the probe and then the contact. Drag its grip to move it. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
+        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. As you drag, the magnifier shows the hole under your finger.</p><p>Drag a probe to a contact, or tap the probe and then the contact. Drag its grip to move it. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
       );
     case "music":
       if (v === "off" || v === "soft" || v === "full") {
@@ -2439,12 +2428,6 @@ function action(act: string) {
         stage?.glide(s.shelf, true);
         return;
       }
-      break;
-    case "fit":
-      return fit();
-    case "zoom":
-      b.zoom = b.zoom === 1 ? 1.45 : 1;
-      pan(0, 0);
       break;
     case "hint":
       b.hint = (b.hint + 1) % 4;
@@ -2717,12 +2700,9 @@ type Drag = {
   bend?: number;
   drag: boolean;
 };
-let drag: Drag | undefined,
-  pinch:
-    { start: number; zoom: number; mid: XY; x: number; y: number } | undefined;
-const fingers = new Map<number, XY>();
-const xy = (e: PointerEvent | WheelEvent) => ({ x: e.clientX, y: e.clientY });
-const average = (a: XY, b: XY) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+let drag: Drag | undefined;
+const fingers = new Set<number>();
+const xy = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
 function resetDrag(cancel = true) {
   if (cancel && drag?.part && drag.drag && drag.bend != null) {
     drag.part.bend = drag.bend;
@@ -2737,11 +2717,6 @@ function resetDrag(cancel = true) {
   if (lifted) refreshMeter();
   $("glass").hidden = true;
   $("floating").innerHTML = "";
-}
-function pan(x: number, y: number) {
-  const cap = (b.zoom - 1) * 16;
-  b.x = Math.max(-cap, Math.min(cap, x));
-  b.y = Math.max(-cap, Math.min(cap, y));
 }
 function matchMid(q: XY) {
   return b.parts.find((p) => dist(midpoint(p), local(q)) < 1.25);
@@ -2758,20 +2733,9 @@ document.addEventListener("pointerdown", (e) => {
   )
     return;
   const q = xy(e);
-  fingers.set(e.pointerId, q);
-  if (fingers.size === 2) {
-    resetDrag();
-    const [a, c] = [...fingers.values()];
-    pinch = {
-      start: dist(a, c),
-      zoom: b.zoom,
-      mid: average(a, c),
-      x: b.x,
-      y: b.y,
-    };
-    return;
-  }
-  if (pinch || fingers.size > 1) return;
+  fingers.add(e.pointerId);
+  // Cancel a multi-touch drag without moving the board or placing a part.
+  if (fingers.size > 1) return resetDrag();
   const btn = el.closest<HTMLElement>("[data-bin],[data-probe]");
   if (btn?.dataset.probe) {
     if (learning() && !probeStep()) {
@@ -2888,21 +2852,6 @@ document.addEventListener("pointermove", (e) => {
     return;
   }
   const q = xy(e);
-  fingers.set(e.pointerId, q);
-  if (pinch) {
-    if (fingers.size === 2) {
-      const [a, c] = [...fingers.values()],
-        m = average(a, c);
-      b.zoom = Math.max(
-        1,
-        Math.min(3, (pinch.zoom * dist(a, c)) / Math.max(1, pinch.start)),
-      );
-      const k = 45 / $("board").offsetWidth;
-      pan(pinch.x + (m.x - pinch.mid.x) * k, pinch.y + (m.y - pinch.mid.y) * k);
-      layout();
-    }
-    return;
-  }
   if (!drag || (!drag.drag && dist(drag.start, q) < 6)) return;
   if (drag.grip) {
     drag.probe = drag.grip;
@@ -2916,15 +2865,7 @@ document.addEventListener("pointermove", (e) => {
 });
 let suppressClick = false;
 document.addEventListener("pointerup", (e) => {
-  fingers.delete(e.pointerId);
-  if (pinch) {
-    if (!fingers.size) {
-      pinch = undefined;
-      save();
-    }
-    return;
-  }
-  if (!drag) return;
+  if (!fingers.delete(e.pointerId) || !drag) return;
   const d = drag,
     q = xy(e),
     id = nearest(q);
@@ -3000,21 +2941,8 @@ document.addEventListener("pointerup", (e) => {
   place(d.origin, id);
 });
 document.addEventListener("pointercancel", (e) => {
-  fingers.delete(e.pointerId);
-  resetDrag();
-  if (!fingers.size) pinch = undefined;
+  if (fingers.delete(e.pointerId)) resetDrag();
 });
-$("space").addEventListener(
-  "wheel",
-  (e) => {
-    e.preventDefault();
-    b.zoom = Math.max(1, Math.min(3, b.zoom - e.deltaY * 0.002));
-    pan(b.x, b.y);
-    layout();
-    save();
-  },
-  { passive: false },
-);
 document.addEventListener("click", (e) => {
   if (suppressClick) return;
   const el = (e.target as Element).closest<HTMLElement>("[data-act]");

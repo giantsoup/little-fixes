@@ -1,10 +1,8 @@
 import {
   BookA,
   Search,
-  ZoomIn,
   Undo2,
   Settings,
-  Scan,
   Volume2,
   VolumeX,
   PanelLeftClose,
@@ -35,10 +33,8 @@ import { bands, fromBin } from "./jobs";
 export const icons = {
   BookA,
   Search,
-  ZoomIn,
   Undo2,
   Settings,
-  Scan,
   Volume2,
   VolumeX,
   PanelLeftClose,

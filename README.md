@@ -21,7 +21,7 @@ From the owl on, a ticket carries a test sheet. Readings write themselves in as 
 
 Tap a **purple word with a dashed underline** in a lesson to see a definition and an example. **Dictionary** in the top bar lets you search names, abbreviations and symbols across all 23 lessons. Choose **My lessons** to review the current lesson and those you’ve completed, or select a single lesson. The dictionary is included in the offline download.
 
-The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. A bar shows how much of the artwork has arrived. Wait for it, or play in Simple and the game switches over when it’s ready. Changing graphics retains the current circuit, probe positions, zoom and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
+The normal workshop starts with **Simple**. Choose **Settings → Graphics → Detailed** to try the rainy workshop on your current save. A bar shows how much of the artwork has arrived. Wait for it, or play in Simple and the game switches over when it’s ready. Changing graphics retains the current circuit, probe positions and undo history. Reduce Motion skips camera travel and rain movement. Mute silences the room and tools.
 
 Detailed mode plays a light drizzle across the workshop, bench and lessons. In Settings, choose **Music → Off**, **Soft** (default) or **Full** independently of the rain and tool sounds. The Detailed offline pack includes a 48-bar loop of [Ease into Night by HoliznaCC0](https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game crossfades the ending into the opening and uses a 24 kHz, 48 kbps stereo MP3.
 
@@ -47,7 +47,7 @@ Use landscape orientation on a tablet. A laptop mouse works too.
 - Tap a plug to move that end or return the part to its bin. Drag the middle of a jumper to route it. Power must be off to edit.
 - Drag a probe to a contact. Drag its grip to move it again, or tap the probe and then a contact. Outside lessons the other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
 - For current, lift one end of a lead and bridge the gap with the probes on mA. Putting the meter straight across the supply blows its virtual fuse.
-- Pinch with two fingers to zoom and pan. The fit button restores the full board. Open the book in the toolbar for help.
+- The whole board stays in view. Drag a part or probe over a hole to see its label and neighboring holes in the magnifier. Open the book in the toolbar for help.
 
 ## Take it offline
 
