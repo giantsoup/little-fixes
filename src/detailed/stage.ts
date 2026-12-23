@@ -518,6 +518,9 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
   const leads = new T.Group(),
     cords = new T.Group();
   const bins = new Map<string, T.Group>();
+  type Probe = "red" | "black";
+  type Pixel = { x: number; y: number };
+  const moveProbe = new Map<Probe, (tip: Pixel) => void>();
   const probes = {} as Record<"red" | "black", { g: T.Group; ring: T.Mesh }>;
   for (const id of ["red", "black"] as const) {
     const g = new T.Group();
@@ -789,6 +792,7 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
     ]);
     if (key !== wired) {
       wired = key;
+      moveProbe.clear();
       for (const c of [...leads.children, ...cords.children]) release(c);
       const local = (id: string, z: number) => {
         const q = landing(id);
@@ -984,7 +988,40 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
           rest,
           reach ? lane : undefined,
         );
-        cords.add(cable(path, 0.072, id === "red" ? 0xd12a18 : 0x1c1b1d, 90));
+        const color = id === "red" ? 0xd12a18 : 0x1c1b1d;
+        let cord = cable(path, 0.072, color, 90);
+        cords.add(cord);
+        // Only rebuild the moving lead. The board and the other probe stay still.
+        moveProbe.set(id, (tip) => {
+          shadowOf(id).visible = ring.visible = false;
+          const lift = Math.max(height.board, height.rack, height.meter) + 0.45;
+          at(p, tip.x, tip.y - top, lift);
+          const dir = new T.Vector3(
+            0.62,
+            0.42,
+            id === "red" ? 0.66 : -0.66,
+          ).normalize();
+          p.scale.setScalar((Math.min(210, h * 0.23) * unit()) / long);
+          p.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), dir);
+          const end = p.position.clone().addScaledVector(dir, long * p.scale.x);
+          release(cord);
+          cord = cable(
+            meterCord(
+              jack,
+              end,
+              dir.multiplyScalar(0.32),
+              drop,
+              Math.max(height.board, height.rack) + 0.14,
+              lane,
+            ),
+            0.072,
+            color,
+            60,
+          );
+          cords.add(cord);
+          dirty = true;
+          wake();
+        });
       }
     }
 
@@ -1283,6 +1320,18 @@ export function stage(assets: Assets, onSettle: () => void, onPiece: OnPiece) {
   return {
     canvas,
     sound,
+    probeTail(id: Probe) {
+      if (!moveProbe.has(id)) return;
+      const end = probes[id].g.localToWorld(new T.Vector3(4.86, 0, 0));
+      const k = unit() * (1 - end.y / eye);
+      return { x: end.x / k + w / 2, y: top + end.z / k + h / 2 };
+    },
+    dragProbe(id: Probe, tip?: Pixel) {
+      if (tip) return moveProbe.get(id)?.(tip);
+      wired = "";
+      sync();
+      wake();
+    },
     draw(next: View) {
       view = next;
       sync();

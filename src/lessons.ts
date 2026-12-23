@@ -433,7 +433,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       {
         title: "Place a probe",
         why: "The black and red leads by the meter end in pointed <b>probes</b>. Touch one to each place you want to compare. In this game they stay where you put them.",
-        task: "Tap the Black probe, then tap B6.",
+        task: "Drag the black probe to B6. Or tap Black, then B6.",
         targets: ["B6"],
         highlight: "black",
         done: b.black === "B6",
@@ -449,7 +449,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       {
         title: "Listen for the path",
         why: "The red probe is the other end of the test. Leave black at B6.",
-        task: "Tap Red, then D6. Look at the meter display.",
+        task: "Drag the red probe to D6. Watch the meter.",
         targets: ["D6"],
         highlight: "red",
         fail: misplaced("D6", "B6")
@@ -464,7 +464,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       {
         title: "Find a break",
         why: "Keep one tip still while checking different spots. This lets you change just one thing at a time.",
-        task: "Leave black on B6. Move red to G6, across the gap.",
+        task: "Leave black on B6. Drag the red grip to G6, across the gap.",
         targets: ["G6"],
         highlight: "red",
         fail: misplaced("G6", "B6")
@@ -575,7 +575,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       {
         title: "Test the return",
         why: "Test from one end of the suspected path to the other. The meter is set to continuity and the supply is off.",
-        task: "Tap Black, then 0 V above the board. Tap Red, then LED −.",
+        task: "Drag black to 0 V above the board and red to LED −.",
         done: tested && !link,
         fail:
           misplaced("cathode", "-", true) || (c.hit && b.red === b.black)
@@ -672,7 +672,7 @@ export function courseView(s: State, b: Board, r: Result, memory?: Live) {
       ),
       {
         title: "A negative reading",
-        why: "A negative number can be a perfectly good measurement. Tap a probe by the meter to move that tip.",
+        why: "A negative number can be a perfectly good measurement. Drag each probe by its grip to move the tip.",
         task: "Move red to 0 V and black to +5 V.",
         fail: misplaced("-", "+")
           ? "To reverse the reading, put black at +5 V and red at 0 V."

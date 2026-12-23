@@ -761,6 +761,8 @@ small {
   gap: 3px;
 }
 #probes button {
+  touch-action: none;
+  cursor: grab;
   flex-direction: column;
   width: 50%;
   padding: 6px 2px;
@@ -768,6 +770,9 @@ small {
   gap: 4px;
   background: #395052;
   min-height: 63px;
+}
+#probes .latched svg {
+  opacity: 0.32;
 }
 #probes svg {
   width: 91%;

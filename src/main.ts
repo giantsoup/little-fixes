@@ -527,7 +527,7 @@ function instruction() {
     );
 }
 function reading() {
-  const probes = b.red && b.black;
+  const probes = b.red && b.black && !(drag?.drag && drag.probe);
   if (b.mode === "A") {
     const ma = slow?.ma ?? res.meterMA;
     return b.trip.startsWith("Fuse")
@@ -920,13 +920,16 @@ function step(now: number) {
   }
   const note = $("doing");
   if (note && note.textContent !== doing()) note.textContent = doing();
+  refreshMeter();
+  loop = requestAnimationFrame(step);
+}
+function refreshMeter() {
   const [v, unit] = reading(),
     screen = $("screen");
   if (screen && screen.dataset.v !== v + unit) {
     screen.dataset.v = v + unit;
     screen.innerHTML = v + "<b>" + unit + "</b>";
   }
-  loop = requestAnimationFrame(step);
 }
 const lessonLine = () => courseView(s, b, res, easy()).message;
 /** Starts a timed run from the press of the alarm's button. */
@@ -1237,6 +1240,19 @@ function supplyCables() {
     })
     .join("");
 }
+type Probe = "red" | "black";
+function simpleLead(id: Probe, tip: XY) {
+  const color = id === "red" ? "#ec4d36" : "#172126";
+  const r = $("meter").getBoundingClientRect();
+  const x = r.left + r.width * (id === "red" ? 0.73 : 0.27);
+  return (
+    `<path d="M${x} ${r.top + r.height * 0.88} C${x} ${r.bottom + 96} ${tip.x + 136} ${tip.y + 148} ${tip.x + 59} ${tip.y + 65}" fill="none" stroke="${color}" stroke-width="5"/>` +
+    probeShape(tip, color)
+  );
+}
+function probeShape(z: XY, color: string) {
+  return `<g transform="translate(${z.x},${z.y}) rotate(48)"><circle r="8" fill="none" stroke="#fff" stroke-width="5"/><circle r="8" fill="none" stroke="${color}" stroke-width="3"/><path d="M0 0H23" stroke="#a3b5b5" stroke-width="4"/><path d="M14 0L36 -6H88V6H36Z" fill="${color}"/><rect x="38" y="-10" width="5" height="20" rx="1" fill="${color}"/></g>`;
+}
 function draw(onlyTurned = false) {
   const levels = glowOf(cast(), b, res, memory),
     turn = (drawn = turned());
@@ -1271,34 +1287,8 @@ function draw(onlyTurned = false) {
   if (onlyTurned) return;
   $("feeds").innerHTML = s.shelf ? "" : supplyCables();
   let svg = "";
-  const cord = (a: XY, z: XY, color: string, probe = false) => {
-    const d = probe
-      ? " C" +
-        (a.x + 8) +
-        " " +
-        (a.y + 66) +
-        " " +
-        (z.x + 125) +
-        " " +
-        (z.y + 65) +
-        " " +
-        z.x +
-        " " +
-        z.y
-      : " Q " + z.x + " " + a.y + " " + z.x + " " + z.y;
-    return (
-      '<path d="M' +
-      a.x +
-      " " +
-      a.y +
-      d +
-      '" fill="none" stroke="' +
-      color +
-      '" stroke-width="' +
-      4 +
-      '"/>'
-    );
-  };
+  const cord = (a: XY, z: XY, color: string) =>
+    `<path d="M${a.x} ${a.y} Q${z.x} ${a.y} ${z.x} ${z.y}" fill="none" stroke="${color}" stroke-width="4"/>`;
   if (!s.shelf) {
     const clip = $("space").getBoundingClientRect();
     svg +=
@@ -1330,31 +1320,25 @@ function draw(onlyTurned = false) {
         const a = center(el),
           color = t === "red" ? "#ec4d36" : "#172126",
           rect = $("meter").getBoundingClientRect();
-        svg += cord(
-          {
-            x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
-            y: rect.y + 0.88 * rect.height,
-          },
-          { x: a.x, y: a.y - 30 },
-          color,
-        );
-        if (!b[t]) continue;
-        const z = screen(points[b[t]]);
-        if (
-          z.x < clip.left ||
-          z.x > clip.right ||
-          z.y < clip.top ||
-          z.y > clip.bottom
-        )
-          continue;
-        svg +=
-          cord(
-            { x: a.x - 25, y: a.y },
-            { x: z.x + 57, y: z.y + 64 },
-            color,
-            true,
-          ) +
-          `<g transform="translate(${z.x},${z.y}) rotate(48)"><circle r="8" fill="none" stroke="#fff" stroke-width="5"/><circle r="8" fill="none" stroke="${color}" stroke-width="3"/><path d="M0 0H23" stroke="#a3b5b5" stroke-width="4"/><path d="M14 0L36 -6H88V6H36Z" fill="${color}"/><rect x="38" y="-10" width="5" height="20" rx="1" fill="${color}"/></g>`;
+        const z = b[t] ? screen(points[b[t]]) : undefined;
+        const placed =
+          z &&
+          z.x >= clip.left &&
+          z.x <= clip.right &&
+          z.y >= clip.top &&
+          z.y <= clip.bottom;
+        el.classList.toggle("latched", !!placed);
+        const lead = placed
+          ? simpleLead(t, z)
+          : cord(
+              {
+                x: rect.x + rect.width * (t === "red" ? 0.73 : 0.27),
+                y: rect.y + 0.88 * rect.height,
+              },
+              { x: a.x, y: a.y - 30 },
+              color,
+            );
+        svg += `<g data-lead="${t}">${lead}</g>`;
       }
   }
   $("leads").innerHTML = svg;
@@ -2353,7 +2337,7 @@ function action(act: string) {
     case "help":
       return modalShow(
         "Bench guide",
-        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Tap a probe and a contact. Probes stay put. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
+        "<p>With power off, tap a part and two holes, or drag between holes. Start or end a jumper on the terminals above the board to connect power or the LED.</p><p>Tap a plug to move its end, or tap the wire center to select it. Return a part to its bin or undo. Pinch or scroll to zoom. Fit resets the view.</p><p>Drag a probe to a contact, or tap the probe and then the contact. Drag its grip to move it. Use continuity with power off. For voltage, switch on and put one probe at each end of a part. The meter reads red minus black.</p><p>For current, lift one end of a lead and bridge the gap with the probes on mA.</p>",
       );
     case "music":
       if (v === "off" || v === "soft" || v === "full") {
@@ -2661,11 +2645,49 @@ function magnify(q: XY, id: string, bad: boolean) {
     nameOf(id) +
     (bad ? " ×" : "");
 }
+// Leave taps and the metal tip available for selecting contacts underneath.
+function gripAt(q: XY): Probe | undefined {
+  if (learning() && !probeStep()) return;
+  let best = 19,
+    found: Probe | undefined;
+  for (const id of ["black", "red"] as const) {
+    if (!b[id]) continue;
+    const a = screen(points[b[id]]);
+    const tail = stage ? stage.probeTail(id) : { x: a.x + 59, y: a.y + 65 };
+    if (!tail) continue;
+    const dx = tail.x - a.x,
+      dy = tail.y - a.y;
+    const t = Math.max(
+      0.36,
+      Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy)),
+    );
+    const gap = dist(q, { x: a.x + t * dx, y: a.y + t * dy });
+    if (gap < best) {
+      found = id;
+      best = gap;
+    }
+  }
+  return found;
+}
+function carryProbe(id: Probe, tip: XY, snapped: boolean) {
+  let shape = "";
+  if (stage) stage.dragProbe(id, tip);
+  else {
+    document.querySelector(`[data-probe="${id}"]`)?.classList.add("latched");
+    $("leads")
+      .querySelectorAll<SVGGElement>(`[data-lead="${id}"]`)
+      .forEach((g) => (g.style.visibility = "hidden"));
+    shape = simpleLead(id, tip);
+  }
+  $("floating").innerHTML =
+    `<svg width="100%" height="100%">${shape}<circle cx="${tip.x}" cy="${tip.y}" r="${snapped ? 13 : 7}" stroke="${snapped ? "#39edc0" : "white"}" fill="none" stroke-width="3"/></svg>`;
+}
 type Drag = {
   start: XY;
   origin: string;
   bin: string;
-  probe: string;
+  probe?: Probe;
+  grip?: Probe;
   part?: Part;
   bend?: number;
   drag: boolean;
@@ -2681,7 +2703,13 @@ function resetDrag(cancel = true) {
     drag.part.bend = drag.bend;
     draw();
   }
+  if (drag?.probe && drag.drag) {
+    if (stage) stage.dragProbe(drag.probe);
+    else draw();
+  }
+  const lifted = drag?.probe && drag.drag;
   drag = undefined;
+  if (lifted) refreshMeter();
   $("glass").hidden = true;
   $("floating").innerHTML = "";
 }
@@ -2720,8 +2748,11 @@ document.addEventListener("pointerdown", (e) => {
   }
   if (pinch || fingers.size > 1) return;
   const btn = el.closest<HTMLElement>("[data-bin],[data-probe]");
+  if (btn?.dataset.probe) btn.setPointerCapture(e.pointerId);
   const part =
-    !tool && !learning() && !practice() && !compare() ? matchMid(q) : undefined;
+    !btn && !tool && !learning() && !practice() && !compare()
+      ? matchMid(q)
+      : undefined;
   drag = {
     start: q,
     origin:
@@ -2731,7 +2762,8 @@ document.addEventListener("pointerdown", (e) => {
           ? "D2"
           : nearest(q),
     bin: btn?.dataset.bin || "",
-    probe: btn?.dataset.probe || "",
+    probe: btn?.dataset.probe as Probe | undefined,
+    grip: btn ? undefined : gripAt(q),
     part,
     bend: part?.bend || 0,
     drag: false,
@@ -2746,6 +2778,11 @@ document.addEventListener("pointerdown", (e) => {
 function preview(q: XY, id: string) {
   if (!drag) return;
   const d = drag;
+  if (d.probe) {
+    magnify(q, id, false);
+    carryProbe(d.probe, id ? screen(points[id]) : q, !!id);
+    return;
+  }
   if (d.part?.kind === "wire" && !b.power) {
     const a = points[d.part.a],
       z = points[d.part.b],
@@ -2836,7 +2873,14 @@ document.addEventListener("pointermove", (e) => {
     return;
   }
   if (!drag || (!drag.drag && dist(drag.start, q) < 6)) return;
+  if (drag.grip) {
+    drag.probe = drag.grip;
+    drag.part = undefined;
+    drag.origin = "";
+  }
+  const lifted = drag.probe && !drag.drag;
   drag.drag = true;
+  if (lifted) refreshMeter();
   preview(q, nearest(q));
 });
 let suppressClick = false;

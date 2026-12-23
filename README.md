@@ -43,7 +43,7 @@ Use landscape orientation on a tablet. A laptop mouse works too.
 
 - Choose a jumper or resistor and tap two contacts. For a jumper you can also drag between contacts. The four labeled terminals above the board are connection points.
 - Tap a plug to move that end or return the part to its bin. Drag the middle of a jumper to route it. Power must be off to edit.
-- Select a probe and tap a contact. Outside lessons the other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
+- Drag a probe to a contact. Drag its grip to move it again, or tap the probe and then a contact. Outside lessons the other probe arms automatically. Use continuity with power off and DC volts with power on. The voltage reading is red minus black.
 - For current, lift one end of a lead and bridge the gap with the probes on mA. Putting the meter straight across the supply blows its virtual fuse.
 - Pinch with two fingers to zoom and pan. The fit button restores the full board. Open the book in the toolbar for help.
 

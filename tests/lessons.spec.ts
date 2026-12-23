@@ -339,3 +339,59 @@ test("Back returns to an earlier step with its answer, and Next picks up again",
   await run(">");
   await meter("CONNECTED");
 });
+
+test("drag meter leads from the meter and move a placed grip", async ({
+  page: p,
+  browserName,
+}) => {
+  const { run, meter, act } = bench(p);
+  await run("lessons", "lesson:3", "guessLesson:0", ">", "C", ">");
+  const point = async (selector: string) => {
+    const box = (await p.locator(selector).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const touch =
+    browserName === "chromium" ? await p.context().newCDPSession(p) : null;
+  type Point = { x: number; y: number };
+  const drag = async (a: Point, z: Point) => {
+    if (touch) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [a],
+      });
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [z],
+      });
+    } else {
+      await p.mouse.move(a.x, a.y);
+      await p.mouse.down();
+      await p.mouse.move(z.x, z.y, { steps: 4 });
+    }
+    await expect(p.locator("#floating > svg > circle")).toBeVisible();
+    await meter("— —");
+    if (touch)
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    else await p.mouse.up();
+    await expect(p.locator("#floating > svg > circle")).toHaveCount(0);
+  };
+  const hole = (id: string) => point(`[data-contact="${id}"]`);
+  await drag(await point('[data-probe="black"]'), await hole("B6"));
+  await expect(act("black")).toContainText("B6");
+  await run(">");
+  await drag(await point('[data-probe="red"]'), await hole("D6"));
+  await meter("CONNECTED");
+  await run(">");
+  const d = await hole("D6");
+  const grip = process.env.LF_DETAILED
+    ? { x: d.x + 90, y: d.y + 80 }
+    : { x: d.x + 42, y: d.y + 46 };
+  await drag(grip, { x: 20, y: 20 });
+  await meter("CONNECTED");
+  await drag(grip, await hole("G6"));
+  await expect(act("red")).toContainText("G6");
+  await meter("OPEN");
+});
